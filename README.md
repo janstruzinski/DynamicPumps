@@ -76,9 +76,9 @@ The code comments relevant equations, figures, tables and design limits from the
 
 #### Design-point quantities
 
-`size_dimensions(...)` takes the fluid, design speed `RPM`, required pressure rise `dp`, mass flow `mdot`, upstream
-total pressure `p_upstream` and temperature `T_upstream`. It also allows to choose various design methods for inlet,
-impeller-diameter, blade-width, diffuser-outlet and hub sizing.
+`size_dimensions(...)` takes the fluid, design speed `RPM`, required total-to-static pressure rise `dp_total_to_static`,
+mass flow `mdot`, upstream total pressure `p_upstream` and temperature `T_upstream`. It also allows to choose various
+design methods for inlet, impeller-diameter, blade-width, diffuser-outlet and hub sizing.
 
 The inlet density defines the design volumetric flow:
 
@@ -90,7 +90,7 @@ The required head is not approximated only as $\Delta p/(\rho g)$. `functions.ge
 specific volume, which permits density to vary with pressure:
 
 $$
-H_{\mathrm{required}} = \frac{1}{g}\int_{p_{\mathrm{upstream}}}^{p_{\mathrm{upstream}}+\Delta p}
+H_{\mathrm{required}} = \frac{1}{g}\int_{p_{\mathrm{inlet}}}^{p_{\mathrm{upstream}}+\Delta p}
 \frac{dp}{\rho(p,T_{\mathrm{upstream}})}.
 $$
 

@@ -8,7 +8,7 @@ HTP = Fluid(name="HTP", density=1440, dynamic_viscosity=1.25e-3, vapor_pressure=
 
 # Create impeller geometry
 pump = BarskePump()
-pump.size_dimensions(fluid=HTP, RPM=3e4, dp=80e5, mdot=1.5, p_upstream=3e5, T_upstream=288.15,
+pump.size_dimensions(fluid=HTP, RPM=3e4, dp_total_to_static=80e5, mdot=1.5, p_upstream=3e5, T_upstream=288.15,
                            inlet_sizing_method="flow velocity", diameter_sizing_method="Lock",
                            widths_sizing_method="diameter fraction", outlet_sizing_method="outlet diameter",
                            hub_sizing_method="diameter fraction", t_hub=3e-3, t_LE=4e-3, t_TE=2e-3, D_inlet=19.05e-3,

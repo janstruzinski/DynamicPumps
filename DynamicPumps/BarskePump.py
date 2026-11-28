@@ -179,7 +179,7 @@ class BarskePump:
         # Property to store interpolating function
         self.C_h = lambda sigma: np.clip(C_h_interp(sigma), 0.0, 1.0)
 
-    def size_dimensions(self, fluid, RPM, dp, mdot, p_upstream, T_upstream, inlet_sizing_method, diameter_sizing_method,
+    def size_dimensions(self, fluid, RPM, dp_total_to_static, mdot, p_upstream, T_upstream, inlet_sizing_method, diameter_sizing_method,
                         widths_sizing_method, outlet_sizing_method, hub_sizing_method, t_hub, t_LE, t_TE, D_inlet,
                         D_shaft, V_r_ratio=1, n_blades = 5, diffuser_area_ratio = 4, diffuser_angle = 8,
                         flow_coefficient_outlet = 0.8, D_1_over_D_0 = 1.1, D_hub_over_D_1 = 1.1, alpha_1 = 90,
@@ -191,7 +191,7 @@ class BarskePump:
 
         :param Fluid fluid: Fluid object representing fluid used for the sizing of the Barske Pump.
         :param float or int RPM: Design Rotations Per Minute at BEP, 1 / minute
-        :param float or int dp: Pressure rise across the pump, Pa
+        :param float or int dp_total_to_static: Total-to-static pressure rise across the pump, Pa
         :param float or int mdot: Massflow through the pump, kg/s
         :param float or int p_upstream: Upstream total (tank/reservoir) pressure, Pa
         :param float or int T_upstream: Upstream temperature, K
@@ -285,12 +285,18 @@ class BarskePump:
         # incompressible. However, this potential error only has a very minor impact on the sized dimensions, since the
         # impeller is still sized for required head. Therefore, this class can be still used for compressible fluids.
         Q_design = mdot / rho  # m^3 / s
-        H_required = functions.get_H_from_dp(fluid, dp, p_upstream, T_upstream) # m
 
         # Calculate pressure in the inlet pipe. The dynamic head is not large in the inlet, so Bernoulli equation can
         # be used even if fluid is compressible.
         self.D_inlet = D_inlet
-        p_static_inlet = p_upstream - 0.5 * rho * (4 * Q_design/(np.pi * self.D_inlet**2))**2
+        p_dynamic_inlet = 0.5 * rho * (4 * Q_design/(np.pi * self.D_inlet**2))**2
+        p_static_inlet = p_upstream - p_dynamic_inlet
+
+        # Now calculate the required head. The pump outlet static pressure should be p_upstream + dp_total_to_static. The static
+        # pressure at the inlet of the pump is p_static_inlet, so dp_total_to_static used for head conversion should be
+        # p_upstream + dp_total_to_static - p_static_inlet = dp_total_to_static + p_dynamic_inlet.
+        # The head integral should start at p_static_inlet.
+        H_required = functions.get_H_from_dp(fluid, dp_total_to_static + p_dynamic_inlet, p_static_inlet, T_upstream)  # m
 
         # Calculate specific speed and assign number of blades
         self.specific_speed = RPM * np.sqrt(Q_design) / (H_required**0.75)
