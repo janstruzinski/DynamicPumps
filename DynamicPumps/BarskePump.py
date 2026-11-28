@@ -333,6 +333,9 @@ class BarskePump:
             raise ValueError("inlet_sizing_method must be 'Lobanoff', 'flow velocity', 'blade velocity' or"
                              " 'flow coefficient'")
 
+        # Calculate u_1 based on obtained geometry
+        u_1 = omega * self.D_1 / 2 # m/s
+
         # Check the hub sizing method before solving for the outlet diameter
         if hub_sizing_method not in ("diameter fraction", "outlet diameter"):
             raise ValueError("hub_sizing_method must be 'diameter fraction' or 'outlet diameter'")
