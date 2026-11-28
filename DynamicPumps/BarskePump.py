@@ -493,6 +493,12 @@ class BarskePump:
         self.analysis_results_design = self.analyse(fluid, mdot, RPM, p_upstream, T_upstream,
                                                     self.default_analysis_method, K_factor, eta_losses, no_prerotation)
 
+        # It may happen that the numerical solver finds a geometry for which hear breakdown occurs due to sign change
+        # at this point. The check below ensures such sizing is rejected.
+        if self.analysis_results_design["H_total_real"] == 0:
+            raise ValueError("The impeller is in the breakdown region at the design point. "
+                             "Decrease the outlet flow coefficient (flow_coefficient_outlet).")
+
         # Print geometry
         self.print_dimensions()
         # Print analysis results
