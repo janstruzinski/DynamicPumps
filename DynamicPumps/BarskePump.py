@@ -460,8 +460,9 @@ class BarskePump:
             dy_TE = np.tan((90 - self.alpha_1) * np.pi / 180) * ((self.D_2 - self.D_1) / 2) # m
 
         # Calculate the angle of the forward edge from the axial and radial distances
-        self.alpha_0 = np.arctan(((self.D_2 - self.D_1) / 2) / (self.L_1 + self.t_0 - self.L_2 - dy_TE)) \
-                       * 180 / np.pi # degrees
+        radial_span = (self.D_2 - self.D_1) / 2
+        axial_offset = self.L_1 + self.t_0 - self.L_2 - dy_TE
+        self.alpha_0 = np.degrees(np.arctan2(radial_span, axial_offset))
 
         # Size the splitter blades after the outlet diameter has converged. If not used, their geometry is None.
         if not self.splitter_blades:
