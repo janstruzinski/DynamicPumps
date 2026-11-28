@@ -789,14 +789,12 @@ class BarskePump:
         h_0 = self.h_0(r_ratio, self.n_blades)
         C_h = self.C_h(blade_spacing_length_ratio)
 
-        # Now determine Q_ops for which peak power value occurs. Lock derived the expression for imperial units and some
-        # simplifications, but here derived solution for SI units is used.
+        # First calculate the base head, diffuser loss coefficient and velocity-head coefficient.
         dummy_1a = (h_0 * u_2**2) / self.g
         dummy_1b = eta_losses * 24 * (self.g * self.D_3**4 * np.pi**2)**(-1) * (1 - (self.D_3 / self.D_4)**2)**2
         dummy_1c = 24 * (self.D_4**(-4) - self.D_inlet**(-4)) / (np.pi**2 * self.g)
-        Q_ops = np.sqrt(dummy_1a / (dummy_1b + dummy_1c)) # m^3 / s
 
-        # First calculate total ideal head. It is assumed equation for total head without prerotation is appropriate,
+        # Now calculate total ideal head. It is assumed equation for total head without prerotation is appropriate,
         # since this is the formula recalled by Lock. Futhermore, K_factors are small and deacrease with flowrate,
         # which supports using the formula below.
         H_total_ideal = (2 * u_2**2 - u_1**2) / (2 * self.g)
@@ -804,8 +802,21 @@ class BarskePump:
         H_static_ideal = H_total_ideal + (- dummy_1c / 3) * Q**2
         # Now calculate total head without diffuser losses. Lock's method was modified for the case in which
         # meridional velocity is not constant, hence the term with K coefficient is also multiplied by V_r ratio.
-        H_total_wo_diff_loss = dummy_1a - C_h * K_factor * self.V_r_ratio * (u_2**2 / self.g) * \
-                               (self.D_1 / self.D_2) * (1 - (Q / Q_ops))
+        # For now set it equal to the base head
+        H_total_wo_diff_loss = dummy_1a
+        # If there is prerotation present, add prerotation loss
+        if K_factor != 0:
+            # Now determine Q_ops for which peak power value occurs. Lock derived the expression for imperial units and some
+            # simplifications, but here derived solution for SI units is used.
+            Q_ops_squared = dummy_1a / (dummy_1b + dummy_1c)
+            # Raise an error if it is below zero
+            if Q_ops_squared < 0:
+                raise ValueError("Lock's peak-flow calculation (Q_ops) has a negative square-root argument. "
+                                 "Check the diffuser loss and the inlet and diffuser outlet diameters.")
+            # Now calculate Q_ops and take into account prerotation losses
+            Q_ops = np.sqrt(Q_ops_squared) # m^3 / s
+            H_total_wo_diff_loss -= (C_h * K_factor * self.V_r_ratio * (u_2**2 / self.g)
+                                    * (self.D_1 / self.D_2) * (1 - (Q / Q_ops)))
         # Now calculate static head without diffuser losses
         H_static_wo_diff_loss = H_total_wo_diff_loss + (- dummy_1c / 3) * Q**2
         # Calculate diffuser losses
