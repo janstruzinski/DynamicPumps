@@ -794,12 +794,6 @@ class BarskePump:
         dummy_1b = eta_losses * 24 * (self.g * self.D_3**4 * np.pi**2)**(-1) * (1 - (self.D_3 / self.D_4)**2)**2
         dummy_1c = 24 * (self.D_4**(-4) - self.D_inlet**(-4)) / (np.pi**2 * self.g)
 
-        # Now calculate total ideal head. It is assumed equation for total head without prerotation is appropriate,
-        # since this is the formula recalled by Lock. Futhermore, K_factors are small and deacrease with flowrate,
-        # which supports using the formula below.
-        H_total_ideal = (2 * u_2**2 - u_1**2) / (2 * self.g)
-        # Then calculate total static head
-        H_static_ideal = H_total_ideal + (- dummy_1c / 3) * Q**2
         # Now calculate total head without diffuser losses. Lock's method was modified for the case in which
         # meridional velocity is not constant, hence the term with K coefficient is also multiplied by V_r ratio.
         # For now set it equal to the base head
@@ -817,6 +811,10 @@ class BarskePump:
             Q_ops = np.sqrt(Q_ops_squared) # m^3 / s
             H_total_wo_diff_loss -= (C_h * K_factor * self.V_r_ratio * (u_2**2 / self.g)
                                     * (self.D_1 / self.D_2) * (1 - (Q / Q_ops)))
+        # Total head without diffuser losses is equal to total ideal head in Lock's method
+        H_total_ideal = H_total_wo_diff_loss
+        # Also calculate static head
+        H_static_ideal = H_total_ideal + (- dummy_1c / 3) * Q ** 2
         # Now calculate static head without diffuser losses
         H_static_wo_diff_loss = H_total_wo_diff_loss + (- dummy_1c / 3) * Q**2
         # Calculate diffuser losses
