@@ -540,7 +540,7 @@ class BarskePump:
         self.verify_design()
 
     def assign_dimensions(self, fluid, RPM, Q_start, p_upstream, T_upstream, D_inlet, D_0, D_1, D_2, D_3, D_4,
-                          D_hub, D_shaft, L_1, L_2, s_ax, s_rad, t_hub, t_LE, t_TE, alpha_0, alpha_1, alpha_2,
+                          D_hub, D_shaft, L_1, L_2, s_ax, s_rad, t_hub, t_LE, t_TE, alpha_1, alpha_2,
                           n_blades, diffuser_angle, eta_losses=0.194, K_factor=0.17, s_rad_hub=None,
                           splitter_blades=False, D_splitter=None, t_splitter_1=None, t_splitter_2=None, C_friction=1):
         """A method to manually assign the Barske pump geometry. It updates parameters of the BarskePump object and
@@ -566,7 +566,6 @@ class BarskePump:
         :param float or int t_hub: Hub thickness, m.
         :param float or int t_LE: Leading edge (suction side) thickness, m.
         :param float or int t_TE: Trailing edge (suction side) thickness, m.
-        :param float or int alpha_0: Impeller blade forward edge angle wrt. rotation axis, degrees.
         :param float or int alpha_1: Impeller blade backward edge angle wrt. rotation axis, degrees.
             Must be 90 degrees for a full-diameter hub.
         :param float or int alpha_2: Sharpening angle of the radial blade wrt. tangent of D_1, degrees.
@@ -622,11 +621,16 @@ class BarskePump:
         self.t_0 = t_hub # m
         self.t_1 = t_LE # m
         self.t_2 = t_TE # m
-        self.alpha_0 = alpha_0 # degrees
         self.alpha_1 = alpha_1 # degrees
         self.alpha_2 = alpha_2 # degrees
         self.n_blades = n_blades
         self.alpha_diffuser = diffuser_angle # degrees
+
+        # Calculate the forward-edge angle from the radial span and axial offset
+        radial_span = (D_2 - D_1) / 2
+        dy_TE = t_hub if D_hub == D_2 else np.tan((90 - alpha_1) * np.pi / 180) * radial_span
+        axial_offset = L_1 + t_hub - L_2 - dy_TE
+        self.alpha_0 = np.degrees(np.arctan2(radial_span, axial_offset))
 
         # Calculate diffuser geometry and geometric ratios
         self.A_3 = np.pi * (self.D_3 / 2)**2 # m^2
