@@ -181,10 +181,11 @@ calculated from that operating point.
 
 #### Hydraulic analysis
 
-`analyse(...)` accepts `fluid`, `mdot`, `RPM`, `p_upstream`, `T_upstream`, `analysis_method`, `K_factor`, `eta_losses`
-and `no_prerotation`. It recalculates density, viscosity, flow, static inlet conditions and velocities at the eye,
+`analyse(...)` accepts `fluid`, `mdot`, `RPM`, `p_upstream`, `T_upstream`, `analysis_method`, `K_factor`, `eta_losses`,
+`no_prerotation` and `C_friction`. It recalculates density, viscosity, flow, static inlet conditions and velocities at the eye,
 impeller inlet and outlet, diffuser throat and diffuser outlet for off-design conditions. Optional model coefficients
-can be given based on experimental data. If not given, they default to the values stored during sizing.
+like `eta_losses` or `C_friction` can be given based on experimental or CFD data. If not given, they default to the values
+stored during sizing.
 
 The analysis routes are:
 
@@ -203,7 +204,12 @@ from total pressure rise `dp_total` and includes the outlet total pressure `p_to
 
 #### Losses, power, temperature and loads
 
-The model evaluates empirical paddle-friction power for the impeller. Its power balance is
+The dimensionless coefficient `C_friction` multiplies the calculated impeller paddle-friction power and can be used for
+friction power loss calibration. It can be set from test data or CFD and defaults to `1` in `size_dimensions(...)` and
+`assign_dimensions(...)`. All three methods require a positive coefficient. The analysis results record the
+coefficient used. When omitted from `analyse(...)`, it is read from `analysis_results_design`.
+
+The power balance is
 
 $$
 P_{h,\mathrm{useful}}=\dot{m}gH_{\mathrm{total,real}}, \qquad

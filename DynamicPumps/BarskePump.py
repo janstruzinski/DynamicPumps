@@ -102,6 +102,7 @@ class BarskePump:
                                         "P_h_losses": None, # Hydraulic power losses, W
                                         "P_h_total": None,  # Total hydraulic power, W
                                         "P_total": None,  # Total pump power, W
+                                        "C_friction": None, # Calibration coefficient for the impeller friction power, -
                                         "P_f_impeller": None,  # Power to overcome friction for the impeller, W
                                         "P_f_total": None, # Total friction power loss, W
                                         "eta_total": None, # Pump total efficiency, -
@@ -187,7 +188,7 @@ class BarskePump:
                         s_ax_over_D_2 = 0.01, v_0 = 3.6576, u_1 = 45.72, flow_coefficient_inlet = 0.07,
                         L_1_over_D_1 = 0.25, r_factor = 0.8, eta_losses = 0.194, K_factor = 0.17,
                         no_prerotation = False, D_diffuser_outlet = None, s_rad_hub_over_D_2 = 0.01,
-                        splitter_blades = False, D_splitter_over_D_1 = None):
+                        splitter_blades = False, D_splitter_over_D_1 = None, C_friction = 1):
         """A method to size the Barske pump. It updates parameters of the BarskePump object.
 
         :param Fluid fluid: Fluid object representing fluid used for the sizing of the Barske Pump.
@@ -278,8 +279,15 @@ class BarskePump:
             By default, None. Required when splitter_blades is True and ignored otherwise. Must give
             D_1 < D_splitter < D_2. Splitter thickness is linearly interpolated from the main blade at D_splitter
             and equals t_TE at D_2.
+        :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
+            Must be greater than zero.
         """
-        # Fist get fluid density
+
+        # Ensure that calibration coefficient for friction power loss is greater than zero
+        if C_friction <= 0:
+            raise ValueError("C_friction must be greater than zero.")
+
+        # Get fluid density
         rho = fluid.get_density(p_upstream, T_upstream) # kg/s
 
         # Calculate volumetric flow and the required head. When calculating volumetric flow, it is assumed fluid is
@@ -503,8 +511,9 @@ class BarskePump:
             self.default_analysis_method = "Barske"
         else:
             self.default_analysis_method = "Lock"
-        self.analysis_results_design = self.analyse(fluid, mdot, RPM, p_upstream, T_upstream,
-                                                    self.default_analysis_method, K_factor, eta_losses, no_prerotation)
+        self.analysis_results_design = \
+            self.analyse(fluid, mdot, RPM, p_upstream, T_upstream, self.default_analysis_method, K_factor,
+                         eta_losses, no_prerotation, C_friction)
 
         # It may happen that the numerical solver finds a geometry for which head breakdown occurs due to sign change
         # at this point. The check below ensures such sizing is rejected.
@@ -525,7 +534,7 @@ class BarskePump:
     def assign_dimensions(self, fluid, RPM, Q_start, p_upstream, T_upstream, D_inlet, D_0, D_1, D_2, D_3, D_4,
                           D_hub, D_shaft, L_1, L_2, s_ax, s_rad, t_hub, t_LE, t_TE, alpha_0, alpha_1, alpha_2,
                           n_blades, diffuser_angle, eta_losses=0.194, K_factor=0.17, s_rad_hub=None,
-                          splitter_blades=False, D_splitter=None, t_splitter_1=None, t_splitter_2=None):
+                          splitter_blades=False, D_splitter=None, t_splitter_1=None, t_splitter_2=None, C_friction=1):
         """A method to manually assign the Barske pump geometry. It updates parameters of the BarskePump object and
         finds the Best Efficiency Point by maximizing total-to-total efficiency with Lock's analysis method.
 
@@ -568,7 +577,13 @@ class BarskePump:
             splitter_blades is True and ignored otherwise.
         :param float or int t_splitter_2: Splitter blade thickness at its outlet, m. By default, None. Required when
             splitter_blades is True and ignored otherwise.
+        :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
+            Must be greater than zero.
         """
+
+        # Ensure that C_friction is greater than zero.
+        if C_friction <= 0:
+            raise ValueError("C_friction must be greater than zero.")
 
         # Check if the hub equals impeller outer diameter
         D_hub = self.__set_hub_diameter(D_hub, D_2) # m
@@ -654,7 +669,7 @@ class BarskePump:
         omega = RPM * 2 * np.pi / 60 # rad / s
         u_1 = omega * self.D_1 / 2 # m/s
         u_2 = omega * self.D_2 / 2 # m/s
-        P_f_impeller = self.__calculate_friction_power(rho, kinematic_viscosity, RPM) # W
+        P_f_impeller = self.__calculate_friction_power(rho, kinematic_viscosity, RPM, C_friction) # W
 
         # Define function that calculates total efficiency for iterative BEP search
         def get_total_efficiency(Q):
@@ -718,7 +733,8 @@ class BarskePump:
         self.static_head_coefficient_BEP_Lock = Lock_results[5]
         mdot_design = rho * Q_design # kg/s
         self.analysis_results_design = self.analyse(fluid, mdot_design, RPM, p_upstream, T_upstream,
-                                                    self.default_analysis_method, K_factor, eta_losses)
+                                                    self.default_analysis_method, K_factor, eta_losses,
+                                                    self.no_prerotation_design, C_friction)
 
         # It may happen that at the found design point of the pump is in the breakdown region. The check below ensures
         # such geometry is rejected.
@@ -751,12 +767,13 @@ class BarskePump:
         raise ValueError(f"Hub diameter D_hub ({D_hub:.16g} m) must be at most the impeller outlet diameter "
                          f"D_2 ({D_2:.16g} m).")
 
-    def __calculate_friction_power(self, rho, kinematic_viscosity, RPM):
+    def __calculate_friction_power(self, rho, kinematic_viscosity, RPM, C_friction):
         """A method to calculate paddle power required to overcome friction for the impeller.
 
         :param float or int rho: Fluid density, kg / m^3.
         :param float or int kinematic_viscosity: Fluid kinematic viscosity, m^2 / s.
         :param float or int RPM: Rotations Per Minute, 1 / minute.
+        :param float or int C_friction: Multiplier for the calculated impeller friction power, -.
 
         :return: Paddle power required to overcome friction for the impeller, W.
         :rtype: float
@@ -768,7 +785,7 @@ class BarskePump:
         dummy_1d = (self.D_2 / self.inch_to_m)**4.6
         dummy_1e = 9.2 * (self.D_1 / self.inch_to_m)**3.6 * self.L_1 / self.inch_to_m
         P_f_impeller = dummy_1a * dummy_1b * (dummy_1c * dummy_1d + dummy_1e) * self.HP_to_W # W
-        return P_f_impeller
+        return C_friction * P_f_impeller
 
     def __analysis_Lock(self, u_2, u_1, Q, fluid, p_inlet, T_inlet, eta_losses, K_factor):
         """A method to analyse the pump using Lock's method presented in 'A Forced
@@ -990,7 +1007,7 @@ class BarskePump:
         return (0.008 * (D_2 / self.inch_to_m) + 0.072) * self.inch_to_m
 
     def analyse(self, fluid, mdot, RPM, p_upstream, T_upstream, analysis_method=None, K_factor=None, eta_losses=None,
-                no_prerotation=None):
+                no_prerotation=None, C_friction=None):
         """A method to analyze pump's performance for given operating conditions.
 
         :param Fluid fluid: Object representing pumped fluid.
@@ -1010,6 +1027,8 @@ class BarskePump:
          :param bool no_prerotation: Boolean that determines whether no prerotation should be assumed for impeller head
             calculations when analysis_method is "Barske", True or False. By default, the same value as used for the
             design when generating geometry with 'size_dimensions'.
+        :param float or int C_friction: Multiplier for the calculated impeller friction power, -. Must be
+            greater than zero. By default, use the value stored in analysis_results_design.
 
         :return: A dictionary with the analysis results.
         :rtype: dict
@@ -1023,6 +1042,12 @@ class BarskePump:
         if K_factor is None: K_factor = self.K_factor_design
         # If no_prerotation is None, use the same boolean as for the design
         if no_prerotation is None: no_prerotation = self.no_prerotation_design
+        # Use the design-point friction coefficient when none is supplied
+        if C_friction is None: C_friction = self.analysis_results_design["C_friction"]
+
+        # Ensure that C_friction is greater than zero.
+        if C_friction <= 0:
+            raise ValueError("C_friction must be greater than zero.")
 
         # Get fluid properties
         rho = fluid.get_density(p_upstream, T_upstream)  # kg/s
@@ -1050,7 +1075,7 @@ class BarskePump:
         v_4 = 4 * Q / (np.pi * self.D_4 ** 2) # m/s
 
         # Calculate paddle power to overcome friction for the impeller
-        P_f_impeller = self.__calculate_friction_power(rho, kinematic_viscosity, RPM) # W
+        P_f_impeller = self.__calculate_friction_power(rho, kinematic_viscosity, RPM, C_friction) # W
         
         # Calculate flow coefficient
         flow_coefficient_inlet = v_1ax / u_1 # -
@@ -1179,7 +1204,7 @@ class BarskePump:
                             "flow_coefficient_outlet": flow_coefficient_outlet,
                             "static_head_coefficient": head_coefficient_static, "P_h_useful": P_h_useful,
                             "P_h_losses": P_h_losses, "P_h_total": P_h_total, "P_total": P_total,
-                            "P_f_impeller": P_f_impeller, "P_f_total": P_f_total,
+                            "C_friction": C_friction, "P_f_impeller": P_f_impeller, "P_f_total": P_f_total,
                             "eta_total": eta_total, "eta_static": eta_static, "eta_losses": eta_losses,
                             "T_upstream": T_upstream, "p_upstream": p_upstream, "rho": rho, "p_inlet": p_inlet,
                             "p_0": p_0, "p_shaft": p_shaft, "p_hub": p_hub, "p_2": p_2, "p_4": p_4,
