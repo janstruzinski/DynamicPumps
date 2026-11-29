@@ -210,7 +210,7 @@ class PumpSystem:
         fig, ax = plt.subplots(layout="constrained")
         power_ax = ax.twinx() if shaft_power else None
 
-        # Plot RPM curves (truncate at first y <= 0)
+        # Plot RPM curves
         n_RPM = RPM_grid.shape[0]
         RPM_lines = []
         max_efficiency_indices = []
@@ -220,8 +220,8 @@ class PumpSystem:
             RPM_value = np.format_float_positional(RPM_grid[i, 0], trim="-")
             x_i = x[i, :]
             y_i = y[i, :]
-            # Stop both curves at the first non-positive pressure or head sample, including that sample.
-            invalid_idx = np.flatnonzero(y_i <= 0)
+            # Stop both curves at the first nonpositive total head operating point, including that point.
+            invalid_idx = np.flatnonzero(H_total[i, :] <= 0)
             end = invalid_idx[0] + 1 if invalid_idx.size else y_i.size
             x_i = x_i[:end]
             RPM_line, = ax.plot(x_i, y_i[:end], linestyle="-", label=f"{RPM_value} RPM")

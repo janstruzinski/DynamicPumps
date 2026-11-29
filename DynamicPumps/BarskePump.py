@@ -105,7 +105,7 @@ class BarskePump:
                                         "P_f_impeller": None,  # Power to overcome friction for the impeller, W
                                         "P_f_total": None, # Total friction power loss, W
                                         "eta_total": None, # Pump total efficiency, -
-                                        "eta_static": None,  # Pump total efficiency, -
+                                        "eta_static": None,  # Pump static efficiency, -
                                         "eta_losses": None, # Fraction of dynamic head lost in the diffuser, -
                                         "T_upstream": None, # Upstream temperature, K
                                         "rho": None, # Fluid density used for the analysis, kg/m^3
@@ -527,7 +527,7 @@ class BarskePump:
                           n_blades, diffuser_angle, eta_losses=0.194, K_factor=0.17, s_rad_hub=None,
                           splitter_blades=False, D_splitter=None, t_splitter_1=None, t_splitter_2=None):
         """A method to manually assign the Barske pump geometry. It updates parameters of the BarskePump object and
-        finds the Best Efficiency Point using Lock's analysis method.
+        finds the Best Efficiency Point by maximizing total-to-total efficiency with Lock's analysis method.
 
         :param Fluid fluid: Fluid object representing fluid used for the analysis of the Barske Pump.
         :param float or int RPM: Design Rotations Per Minute at BEP, 1 / minute.
@@ -656,17 +656,17 @@ class BarskePump:
         u_2 = omega * self.D_2 / 2 # m/s
         P_f_impeller = self.__calculate_friction_power(rho, kinematic_viscosity, RPM) # W
 
-        # Define function that calculates static efficiency for iterative BEP search
-        def get_static_efficiency(Q):
+        # Define function that calculates total efficiency for iterative BEP search
+        def get_total_efficiency(Q):
             v_inlet = 4 * Q / (np.pi * self.D_inlet**2) # m/s
             p_inlet = p_upstream - 0.5 * rho * v_inlet**2 # Pa
-            H_static_real, _, _, H_total_ideal, _, _, _, _ = \
+            _, H_total_real, _, H_total_ideal, _, _, _, _ = \
                 self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, self.eta_losses_design,
                                      self.K_factor_design)
             mdot = rho * Q # kg/s
             P_total = mdot * H_total_ideal * self.g + P_f_impeller # W
-            eta_static = mdot * H_static_real * self.g / P_total # -
-            return eta_static
+            eta_total = mdot * H_total_real * self.g / P_total # -
+            return eta_total
 
         # Ensure initial Q given is not zero
         if Q_start <= 0:
@@ -675,34 +675,34 @@ class BarskePump:
         # Starting from the user-given estimate, find an upper bound of the columetric flow which encloses the
         # efficiency maximum. This will allow to use bracketing scheme for finding BEP volumetric flow later on.
         Q_upper = Q_start # m^3 / s
-        eta_upper = get_static_efficiency(Q_upper)
+        eta_upper = get_total_efficiency(Q_upper)
         # In case Q_start is beyond head breakdown, halve it until positive efficiency is reached
         for i in range(100):
             if eta_upper > 0:
                 break
             Q_upper /= 2
-            eta_upper = get_static_efficiency(Q_upper)
+            eta_upper = get_total_efficiency(Q_upper)
         else:
-            raise RuntimeError("Could not find positive static efficiency starting from Q_start.")
+            raise RuntimeError("Could not find positive total efficiency starting from Q_start.")
         # In case Q_upper is below BEP volumetric flow value, double Q_upper until it is above.
         # First check if efficiency at halved flow is higher.
-        eta_lower = get_static_efficiency(Q_upper / 2)
+        eta_lower = get_total_efficiency(Q_upper / 2)
         # If it is smaller or equal, it means Q_upper must be increased.
         if eta_lower <= eta_upper:
             # Double the upper flow until efficiency stops increasing, placing the maximum inside the bracket
             for i in range(100):
                 Q_trial = 2 * Q_upper # m^3 / s
-                eta_trial = get_static_efficiency(Q_trial)
+                eta_trial = get_total_efficiency(Q_trial)
                 Q_upper = Q_trial
                 if eta_trial <= eta_upper:
                     break
                 eta_upper = eta_trial
             else:
-                raise RuntimeError("Could not bracket the maximum static efficiency.")
+                raise RuntimeError("Could not bracket the maximum total efficiency.")
 
         # Now the BEP flow should be somewhere between 0 and Q_upper.
         # Bracketing scheme can be used to efficiently find the exact value.
-        solution = opt.minimize_scalar(fun=lambda Q: -get_static_efficiency(Q), bounds=(0, Q_upper), method="bounded",
+        solution = opt.minimize_scalar(fun=lambda Q: -get_total_efficiency(Q), bounds=(0, Q_upper), method="bounded",
                                        options={"xatol": max(Q_upper * 1e-8, 1e-12)})
         if not solution.success:
             raise RuntimeError("BEP volumetric flow solution did not converge.")
@@ -720,7 +720,7 @@ class BarskePump:
         self.analysis_results_design = self.analyse(fluid, mdot_design, RPM, p_upstream, T_upstream,
                                                     self.default_analysis_method, K_factor, eta_losses)
 
-        # It may happen that at the found design point the pump is in the breakdown region. The check below ensures
+        # It may happen that at the found design point of the pump is in the breakdown region. The check below ensures
         # such geometry is rejected.
         if self.analysis_results_design["H_total_real"] <= 0:
             raise ValueError("The pump is in the breakdown region at the design point. "

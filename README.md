@@ -175,7 +175,7 @@ ratios and flow areas. Blade blockage from the main blades and optional splitter
 a full-diameter hub.
 
 The method uses Lock as the default analysis approach. Starting from the user-given `Q_start`, SciPy iteratively finds
-the volumetric flow with the highest static efficiency at the design RPM. The resulting BEP flow, head, efficiency and
+the volumetric flow with the highest total-to-total efficiency at the design RPM. The resulting BEP flow, head, efficiency and
 full analysis dictionary are stored in `analysis_results_design`, and the design flow and head coefficients are
 calculated from that operating point.
 
