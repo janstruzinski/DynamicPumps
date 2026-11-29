@@ -291,6 +291,10 @@ class BarskePump:
         # First clear the object to start from a blank state
         self.__reset_design_state()
 
+        # Pump must have at least two blades
+        if n_blades < 2:
+            raise ValueError("n_blades must be at least 2.")
+
         # Ensure that calibration coefficient for friction power loss is greater than zero
         if C_friction <= 0:
             raise ValueError("C_friction must be greater than zero.")
@@ -590,6 +594,10 @@ class BarskePump:
 
         # First clear the object to start from a blank state
         self.__reset_design_state()
+
+        # Pump must have at least two blades
+        if n_blades < 2:
+            raise ValueError("n_blades must be at least 2.")
 
         # Ensure that C_friction is greater than zero.
         if C_friction <= 0:
