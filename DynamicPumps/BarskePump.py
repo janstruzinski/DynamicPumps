@@ -14,6 +14,45 @@ class BarskePump:
          by calling 'size_dimensions' method or 'assign_dimensions' method. Analysis at different operating conditions
          can be performed by calling 'analyse' method."""
 
+        # Set all the class parameters to store pump geometry and analysis results to None
+        self.__reset_design_state()
+
+        # Constants
+        self.g = 9.80665 # gravitational acceleration m/s^2
+        self.CMPS_to_GPM = 15850.323140625 # conversion factor between cubic meters per second and gallons per minute
+        self.feet_to_m = 0.3048 # conversion factor from feet to meter, ft/m
+        self.lb_to_kg = 0.45359237 # conversion factor from pound to kilograms, kg/lb
+        self.inch_to_m = 0.0254 # conversion factor from inch to meter, inch/m
+        self.HP_to_W = 745.699872  # conversion factor from horsepower to Watt, W/HP
+
+        # Digitized graphs from "A Forced Vortex Pump for High Speed, High Pressure, Low Flow Applications" by Lock.
+        # Used for head analysis with his method.
+        # First interpolator for h_0 graph for radial blades (upper left most graph from Figure 10a)
+        r_ratio = np.array([0, 0.2, 0.4, 0.6, 0.8, 1])
+        n_blades = np.array([2, 4, 8, 16])
+        h_0_2_blades = np.array([0.498, 0.482, 0.435, 0.334, 0.190, 0])
+        h_0_4_blades = np.array([0.636, 0.636, 0.606, 0.517, 0.332, 0])
+        h_0_8_blades = np.array([0.768, 0.768, 0.768, 0.731, 0.518, 0])
+        h_0_16_blades = np.array([0.864, 0.864, 0.864, 0.864, 0.753, 0])
+        h_0 = np.transpose([h_0_2_blades, h_0_4_blades, h_0_8_blades, h_0_16_blades])
+        # 2D interpolator for number of blades <= 16
+        h_0_interp_2D = intrp.RegularGridInterpolator(points=(r_ratio, n_blades), values=h_0, method="pchip")
+        # 1D interpolator for number of blades > 16
+        h_0_interp_16 = intrp.PchipInterpolator(r_ratio, h_0_16_blades)
+        # Property to store interpolating function
+        self.h_0 = lambda r, n: (h_0_interp_2D([[r, n]])[0] if n <= 16 else h_0_interp_16(r))
+        # Now interpolator for C_h graph for radial blades (upper line from Figure 10b)
+        blade_spacing_length_ratio = [0.506, 0.606, 0.704, 0.804, 0.904, 1.003, 1.104, 1.202, 1.301, 1.401, 1.501,
+                                      1.603, 1.704, 1.803, 1.903, 2.003, 2.104, 2.206, 2.307, 2.406, 2.505]
+        C_h = [0.995, 0.994, 0.988, 0.980, 0.967, 0.955, 0.942, 0.926, 0.908, 0.890, 0.872, 0.854, 0.837, 0.819, 0.803,
+               0.787, 0.772, 0.757, 0.743, 0.729, 0.717]
+        C_h_interp = intrp.interp1d(blade_spacing_length_ratio, C_h, kind="linear", bounds_error=False,
+                                    fill_value="extrapolate")
+        # Property to store interpolating function
+        self.C_h = lambda sigma: np.clip(C_h_interp(sigma), 0.0, 1.0)
+
+    def __reset_design_state(self):
+        """A method to clear geometry, design results and verification flags for a new configuration."""
         # Create all the class parameters to store pump geometry and analysis results
         # Diameters
         self.D_inlet = None # inlet pipe diameter, m
@@ -147,40 +186,6 @@ class BarskePump:
                               "D_3": None # Check whether throat diameter is smaller than TE width
                               }
 
-        # Constants
-        self.g = 9.80665 # gravitational acceleration m/s^2
-        self.CMPS_to_GPM = 15850.323140625 # conversion factor between cubic meters per second and gallons per minute
-        self.feet_to_m = 0.3048 # conversion factor from feet to meter, ft/m
-        self.lb_to_kg = 0.45359237 # conversion factor from pound to kilograms, kg/lb
-        self.inch_to_m = 0.0254 # conversion factor from inch to meter, inch/m
-        self.HP_to_W = 745.699872  # conversion factor from horsepower to Watt, W/HP
-
-        # Digitized graphs from "A Forced Vortex Pump for High Speed, High Pressure, Low Flow Applications" by Lock.
-        # Used for head analysis with his method.
-        # First interpolator for h_0 graph for radial blades (upper left most graph from Figure 10a)
-        r_ratio = np.array([0, 0.2, 0.4, 0.6, 0.8, 1])
-        n_blades = np.array([2, 4, 8, 16])
-        h_0_2_blades = np.array([0.498, 0.482, 0.435, 0.334, 0.190, 0])
-        h_0_4_blades = np.array([0.636, 0.636, 0.606, 0.517, 0.332, 0])
-        h_0_8_blades = np.array([0.768, 0.768, 0.768, 0.731, 0.518, 0])
-        h_0_16_blades = np.array([0.864, 0.864, 0.864, 0.864, 0.753, 0])
-        h_0 = np.transpose([h_0_2_blades, h_0_4_blades, h_0_8_blades, h_0_16_blades])
-        # 2D interpolator for number of blades <= 16
-        h_0_interp_2D = intrp.RegularGridInterpolator(points=(r_ratio, n_blades), values=h_0, method="pchip")
-        # 1D interpolator for number of blades > 16
-        h_0_interp_16 = intrp.PchipInterpolator(r_ratio, h_0_16_blades)
-        # Property to store interpolating function
-        self.h_0 = lambda r, n: (h_0_interp_2D([[r, n]])[0] if n <= 16 else h_0_interp_16(r))
-        # Now interpolator for C_h graph for radial blades (upper line from Figure 10b)
-        blade_spacing_length_ratio = [0.506, 0.606, 0.704, 0.804, 0.904, 1.003, 1.104, 1.202, 1.301, 1.401, 1.501,
-                                      1.603, 1.704, 1.803, 1.903, 2.003, 2.104, 2.206, 2.307, 2.406, 2.505]
-        C_h = [0.995, 0.994, 0.988, 0.980, 0.967, 0.955, 0.942, 0.926, 0.908, 0.890, 0.872, 0.854, 0.837, 0.819, 0.803,
-               0.787, 0.772, 0.757, 0.743, 0.729, 0.717]
-        C_h_interp = intrp.interp1d(blade_spacing_length_ratio, C_h, kind="linear", bounds_error=False,
-                                    fill_value="extrapolate")
-        # Property to store interpolating function
-        self.C_h = lambda sigma: np.clip(C_h_interp(sigma), 0.0, 1.0)
-
     def size_dimensions(self, fluid, RPM, dp_total_to_static, mdot, p_upstream, T_upstream, inlet_sizing_method, diameter_sizing_method,
                         widths_sizing_method, outlet_sizing_method, hub_sizing_method, t_hub, t_LE, t_TE, D_inlet,
                         D_shaft, V_r_ratio=1, n_blades = 5, diffuser_area_ratio = 4, diffuser_angle = 8,
@@ -282,6 +287,9 @@ class BarskePump:
         :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
             Must be greater than zero.
         """
+
+        # First clear the object to start from a blank state
+        self.__reset_design_state()
 
         # Ensure that calibration coefficient for friction power loss is greater than zero
         if C_friction <= 0:
@@ -580,6 +588,9 @@ class BarskePump:
         :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
             Must be greater than zero.
         """
+
+        # First clear the object to start from a blank state
+        self.__reset_design_state()
 
         # Ensure that C_friction is greater than zero.
         if C_friction <= 0:
