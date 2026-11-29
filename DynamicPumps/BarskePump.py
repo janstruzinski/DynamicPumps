@@ -67,7 +67,8 @@ class BarskePump:
         self.n_blades = None # number of main blades, -
         self.V_r_ratio = None # Ratio of outlet to inlet radial (meridional) velocity through the impeller.
         # Also a ratio of A2 to A1.
-        self.specific_speed = None # specific speed of the pump at Best Efficiency Point, EU units (m, RPM, m^3/s)
+        self.specific_speed_ss = None # static-to-static specific speed at the design point, EU units
+        self.specific_speed_tt = None # total-to-total specific speed at the design point, EU units
         self.eta_losses_design = None  # fraction of dynamic head lost in the diffuser used for sizing, -.
         self.K_factor_design = None # factor for prerotation at zero flow as a fraction of inlet tip speed used in
         # sizing with Lock's analysis method, -
@@ -299,7 +300,7 @@ class BarskePump:
         H_required = functions.get_H_from_dp(fluid, dp_total_to_static + p_dynamic_inlet, p_static_inlet, T_upstream)  # m
 
         # Calculate specific speed and assign number of blades
-        self.specific_speed = RPM * np.sqrt(Q_design) / (H_required**0.75)
+        self.specific_speed_ss = RPM * np.sqrt(Q_design) / (H_required**0.75)
         self.n_blades = n_blades
         self.splitter_blades = splitter_blades
         # Splitter blades only contribute to the blade count at the impeller outlet
@@ -389,10 +390,12 @@ class BarskePump:
             diffuser_area_ratio = self.A_4 / self.A_3
             L_diffuser = ((self.D_4 - self.D_3) / 2) / np.tan((self.alpha_diffuser/2) * np.pi / 180) # m
 
-            # If blade width sizing method is Gulich, first get L_2 and then get L_1
+            # If blade width sizing method is Gulich, first get L_2 and then get L_1. Gulich uses total-to-total
+            # specific speed for that, but here static-to-static head is used for ease of calculations,
+            # as total-to-total head is not known yet. However, the difference is negligible.
             if widths_sizing_method == "Gulich":
-                self.L_2 = (0.02 + 0.5 * (self.specific_speed/100) - 0.03 * (self.specific_speed/100)**2
-                       - 0.04 * (self.specific_speed/100)**3) * D_2 # m
+                self.L_2 = (0.02 + 0.5 * (self.specific_speed_ss/100) - 0.03 * (self.specific_speed_ss/100)**2
+                       - 0.04 * (self.specific_speed_ss/100)**3) * D_2 # m
                 # Calculate L_1, while taking blade thickness into account
                 self.A_2 = D_2 * self.L_2 * np.pi - n_blades_outlet * self.L_2 * self.t_2 # m^2
                 self.L_1 = self.A_2 * self.V_r_ratio / (self.D_1 * np.pi - self.n_blades * self.t_1)  # m
@@ -503,11 +506,14 @@ class BarskePump:
         self.analysis_results_design = self.analyse(fluid, mdot, RPM, p_upstream, T_upstream,
                                                     self.default_analysis_method, K_factor, eta_losses, no_prerotation)
 
-        # It may happen that the numerical solver finds a geometry for which hear breakdown occurs due to sign change
+        # It may happen that the numerical solver finds a geometry for which head breakdown occurs due to sign change
         # at this point. The check below ensures such sizing is rejected.
-        if self.analysis_results_design["H_total_real"] == 0:
-            raise ValueError("The impeller is in the breakdown region at the design point. "
+        if self.analysis_results_design["H_total_real"] <= 0:
+            raise ValueError("The pump is in the breakdown region at the design point. "
                              "Decrease the outlet flow coefficient (flow_coefficient_outlet).")
+
+        # Calcualte specific speed of the pump
+        self.specific_speed_tt = RPM * np.sqrt(Q_design) / (self.analysis_results_design["H_total_real"]**0.75)
 
         # Print geometry
         self.print_dimensions()
@@ -713,8 +719,16 @@ class BarskePump:
         mdot_design = rho * Q_design # kg/s
         self.analysis_results_design = self.analyse(fluid, mdot_design, RPM, p_upstream, T_upstream,
                                                     self.default_analysis_method, K_factor, eta_losses)
-        H_design = self.analysis_results_design["H_static_real"] # m
-        self.specific_speed = RPM * np.sqrt(Q_design) / (H_design**0.75)
+
+        # It may happen that at the found design point the pump is in the breakdown region. The check below ensures
+        # such geometry is rejected.
+        if self.analysis_results_design["H_total_real"] <= 0:
+            raise ValueError("The pump is in the breakdown region at the design point. "
+                             "Increase diffuser throat diameter or impeller diameter.")
+
+        # After this check specific speeds can be calculated
+        self.specific_speed_ss = RPM * np.sqrt(Q_design) / (self.analysis_results_design["H_static_real"]**0.75)
+        self.specific_speed_tt = RPM * np.sqrt(Q_design) / (self.analysis_results_design["H_total_real"]**0.75)
 
         # Print geometry
         self.print_dimensions()
@@ -1288,7 +1302,7 @@ class BarskePump:
 
             # Other
             ["n_blades", self.n_blades, "-", "Number of blades"],
-            ["specific_speed", self.specific_speed, "m, RPM, m^3/s", "Specific speed (EU)"]
+            ["specific_speed_tt", self.specific_speed_tt, "m, RPM, m^3/s", "Total-to-total specific speed (EU)"]
         ]
 
         # Add splitter dimensions when splitter blades are used
