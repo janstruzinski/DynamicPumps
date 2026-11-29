@@ -1463,15 +1463,11 @@ class BarskePump:
         # Coordinates of one of the LE points must be found from the sharpening angle. To do so, calculate slope of
         # blade suction surface
         blade_surface_slope = ((t2 / 2) - (t1 / 2)) / (r2 - r1)
-        # Calculate slope of sharpened leading edge
-        sharpening_slope = np.tan((np.pi/2) - alpha2)
-        # Solve for intersection
-        blade_inner_point_2_x = r1 + (t1 / (sharpening_slope - blade_surface_slope))
-        blade_inner_point_2_y = (-t1 / 2) + sharpening_slope * (blade_inner_point_2_x - r1)
-        blade_inner_point_2 = np.array([
-            blade_inner_point_2_x,
-            blade_inner_point_2_y
-        ])
+        # Solve for the intersection using the leading-edge direction
+        sin_alpha = np.sin(alpha2)
+        cos_alpha = np.cos(alpha2)
+        dx = t1 * sin_alpha / (cos_alpha - blade_surface_slope * sin_alpha)
+        blade_inner_point_2 = np.array([r1 + dx, t1 / 2 + blade_surface_slope * dx])
         # Get coordinates of the outer points
         blade_outer_point_1 = np.array([r2, t2 / 2])
         blade_outer_point_2 = np.array([r2, -t2 / 2])
@@ -1837,7 +1833,9 @@ class BarskePump:
         def get_blade_mesh(plan_polygon, side_polygon):
             # The two plan edges give the tangential bounds at each radial station
             pressure_edge = plan_polygon[[0, 3]]
-            suction_edge = plan_polygon[:3]
+            # A square leading edge has separate corners at the same radius
+            suction_start = 1 if plan_polygon[0, 0] == plan_polygon[1, 0] else 0
+            suction_edge = plan_polygon[suction_start:3]
             r_inlet, r_outlet = pressure_edge[:, 0]
             corner_radii = suction_edge[:, 0]
             # The side profile gives the upper edge and the lower segments on either side of the hub
