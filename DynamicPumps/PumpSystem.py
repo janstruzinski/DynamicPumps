@@ -100,6 +100,16 @@ class PumpSystem:
         # different massflow.
         mdot_range = np.array(mdot_range)
         RPM_range = np.array(RPM_range)
+
+        # Ensure that RPM cannot be zero
+        if np.any(RPM_range == 0):
+            raise ValueError("RPM_range must not contain zero.")
+        # Ensure that all ranges have increasing values
+        if not np.all(RPM_range[1:] > RPM_range[:-1]):
+            raise ValueError("RPM_range must be strictly increasing.")
+        if not np.all(mdot_range[1:] > mdot_range[:-1]):
+            raise ValueError("mdot_range must be strictly increasing.")
+
         RPM_grid, mdot_grid = np.meshgrid(RPM_range, mdot_range, indexing='ij')
 
         # Create an array to store results for these operating conditions.
