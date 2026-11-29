@@ -178,7 +178,7 @@ class PumpSystem:
         return RPM_grid, mdot_grid, dp_total, dp_static, H_total, H_static, eta_total, eta_static, P_total, Q
 
     def plot_pump_map(self, QH_map=False, x_min=None, y_min=None, y_max=None, no_contours=12,
-                      max_efficiency_point=False, additional_isolines=False, shaft_power=False):
+                      max_efficiency_point=True, additional_isolines=False, shaft_power=False):
         """A method to plot pump performance map (either mdot-dP or Q-H) with total efficiency contours.
 
         :param bool QH_map: If True, plots volumetric flow rate Q (L/s) versus static head H (m).

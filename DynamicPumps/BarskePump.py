@@ -1414,7 +1414,7 @@ class BarskePump:
             ["rho", r["rho"], "kg/m^3", "Fluid density"],
 
             ["p_upstream", r["p_upstream"] * 1e-5, "bar", "Upstream pressure"],
-            ["p_inlet", r["p_inlet"] * 1e-5, "bar", "Pressure at impeller eye"],
+            ["p_inlet", r["p_inlet"] * 1e-5, "bar", "Static pressure in inlet pipe"],
             ["p_0", r["p_0"] * 1e-5, "bar", "Pressure at impeller eye"],
             ["p_shaft", r["p_shaft"] * 1e-5, "bar", "Pressure at impeller shaft"],
             ["p_hub", r["p_hub"] * 1e-5, "bar", "Pressure at the edge of impeller hub"],
