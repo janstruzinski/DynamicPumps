@@ -1612,7 +1612,6 @@ class BarskePump:
             casing_point_2 = np.array([r_w, -s_ax])
             casing_point_3 = np.array([r_w, lower_trailing_edge[1] - s_ax])
             # Get casing points around trailing edge
-            casing_point_4 = np.array([lower_trailing_edge[0], lower_trailing_edge[1] - s_ax])
             casing_point_5 = np.array([lower_trailing_edge[0] + s_rad, lower_trailing_edge[1] - s_ax])
             casing_point_6 = np.array([upper_trailing_edge[0] + s_rad, upper_trailing_edge[1] + s_ax])
             casing_point_7 = np.array([upper_trailing_edge[0], upper_trailing_edge[1] + s_ax])
@@ -1628,7 +1627,6 @@ class BarskePump:
                 casing_point_1,
                 casing_point_2,
                 casing_point_3,
-                casing_point_4,
                 casing_point_5,
                 casing_point_6,
                 casing_point_7,
@@ -1906,7 +1904,7 @@ class BarskePump:
             for i in range(self.n_blades):
                 angle = (i + offset) * blade_pitch
                 blade_xy = self.__rotate_blade_points(vertices[:, :2], angle)
-                add_mesh(np.column_stack((blade_xy, vertices[:, 2])), faces, f"{name} {i + 1}", "blue",
+                add_mesh(np.column_stack((blade_xy, vertices[:, 2])), faces, f"{name} {i + 1}", "red",
                          legendgroup="Impeller", showlegend=False)
 
         # Revolve the open casing profile around the rotation axis to form the transparent volute
