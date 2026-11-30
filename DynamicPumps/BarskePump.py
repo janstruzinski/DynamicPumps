@@ -846,6 +846,8 @@ class BarskePump:
         # meridional velocity is not constant, hence the term with K coefficient is also multiplied by V_r ratio.
         # For now set it equal to the base head
         H_total_wo_diff_loss = dummy_1a
+        # If there is no prerotation, tangential velocity at inlet is v_1u.
+        v_1u = 0.0 # m/s
         # If there is prerotation present, add prerotation loss
         if K_factor != 0:
             # Now determine Q_ops for which peak power value occurs. Lock derived the expression for imperial units and some
@@ -857,8 +859,12 @@ class BarskePump:
                                  "Check the diffuser loss and the inlet and diffuser outlet diameters.")
             # Now calculate Q_ops and take into account prerotation losses
             Q_ops = np.sqrt(Q_ops_squared) # m^3 / s
+            prerotation_factor = 1 - (Q / Q_ops)
+            # Calculate tangential velocity at inlet
+            v_1u = K_factor * prerotation_factor * u_1 # m/s
+            # Calculate total head without diffuser losses
             H_total_wo_diff_loss -= (C_h * K_factor * self.V_r_ratio * (u_2**2 / self.g)
-                                    * (self.D_1 / self.D_2) * (1 - (Q / Q_ops)))
+                                    * (self.D_1 / self.D_2) * prerotation_factor)
         # Total head without diffuser losses is equal to total ideal head in Lock's method
         H_total_ideal = H_total_wo_diff_loss
         # Also calculate static head
@@ -873,10 +879,14 @@ class BarskePump:
         H_static_real = H_static_wo_diff_loss - H_loss_diff
         # Calculate total losses
         H_loss = H_total_ideal - H_total_real
-        # Also calculate static head due to forced vortex. This is total head minus impeller exit velocity.
-        # This expression was derived from first principles, since Lock's does not separate total head into static and
-        # dynamic ones like Barske. Hence, it is recommended to use __analysis_Barske to get H_s.
-        H_s = H_total_wo_diff_loss - u_2**2 / (2 * self.g)
+        # We would like to obtain static head at the impeller exit. Lock does not give it, however, it can be derived
+        # from the first principles. This can be done by using Euler pump equation to estimate the tangential exit
+        # velocity and subtract the absolute velocity head from the total ideal head. It is just an approximation,
+        # since in partial emission impeller the flow is not leaving through the whole circumference.
+        # Estimate tangential velocity at the impeller exit
+        v_2u = (self.g * H_total_ideal + u_1 * v_1u) / u_2 # m/s
+        # Calculate static head at impeller exit
+        H_s = H_total_ideal - (v_2u**2 + (Q / self.A_2)**2) / (2 * self.g)
 
         # Also determine whether Q is above the maximum volumetric flow. First determine head at vapor pressure wrt.
         # inlet pressure.
@@ -1092,9 +1102,8 @@ class BarskePump:
         # Calculate impeller ideal heads and coefficients depending on the method chosen
         if analysis_method == "Lock":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
-             head_coefficient_total, _) = self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, eta_losses, K_factor)
-            # H_s is obtained from Barske, since it is more certain approach
-            H_s = self.__analysis_Barske(u_1, u_2, v_inlet, v_3, v_4, no_prerotation)[-1]
+             head_coefficient_total, H_s) =\
+                self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, eta_losses, K_factor)
         elif analysis_method == "Barske":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
              head_coefficient_total, H_s) = self.__analysis_Barske(u_1, u_2, v_inlet, v_3, v_4, no_prerotation)
