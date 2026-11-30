@@ -114,9 +114,8 @@ class BarskePump:
         self.no_prerotation_design = None # boolean whether no prerotation should be assumed in case of sizing with
         # Lobanoff method.
         self.flow_coefficient_BEP = None # outlet flow coefficient at BEP, -
-        self.static_head_coefficient_BEP_Barske = None # static head coefficient at BEP from Lobanoff sizing method for
-        # head calculations with Barske method, -.
-        self.static_head_coefficient_BEP_Lock = None # static head coefficient at BEP from Lock's method, -.
+        self.total_head_coefficient_BEP_Barske = None # total head coefficient at BEP for Barske analysis, -.
+        self.total_head_coefficient_BEP_Lock = None # total head coefficient at BEP from Lock's method, -.
         # Default analysis method
         self.default_analysis_method = None # default analysis method, which is the same as the one used for sizing.
 
@@ -505,17 +504,13 @@ class BarskePump:
         # Calculate ratio of L_1 to D_1
         self.L_1_over_D_1 = self.L_1 / self.D_1
 
-        # Regardless with what method diameter was sized, obtain static head coefficient for Lobanoff method.
-        # This is necessary in case the sized geometry is analyzed in the future with methods proposed by Barske in
-        # "The Design of Open Impeller Centrifugal Pumps". The head coefficient follows the convention in
-        # "Centrifugal Pumps" by Gulich.
-        self.static_head_coefficient_BEP_Barske =\
-            self.__analysis_Lobanoff(u_1, u_2, Q_design)[2]
+        # Store the design total-head coefficient for Barske analysis regardless of the sizing method.
+        self.total_head_coefficient_BEP_Barske = self.__analysis_Lobanoff(u_1, u_2, Q_design)[3]
 
-        # For informational purposes, obtain static head coefficient for Lock's method as well
-        self.static_head_coefficient_BEP_Lock =\
+        # Store Lock's total-head coefficient for informational purposes.
+        self.total_head_coefficient_BEP_Lock =\
             self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_static_inlet, T_upstream, self.eta_losses_design,
-                                 self.K_factor_design)[5]
+                                 self.K_factor_design)[6]
 
         # With all dimensions known, full analysis can be performed to get more data about flow and performance.
         # At the same time, default analysis method can be set.
@@ -749,11 +744,10 @@ class BarskePump:
         # Calculate design coefficients and perform full analysis at BEP
         v_inlet = 4 * Q_design / (np.pi * self.D_inlet**2) # m/s
         p_inlet = p_upstream - 0.5 * rho * v_inlet**2 # Pa
-        Lock_results = self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_inlet, T_upstream,
-                                            self.eta_losses_design, self.K_factor_design)
         self.flow_coefficient_BEP = 4 * Q_design / (np.pi * self.D_3**2 * u_2) # -
-        self.static_head_coefficient_BEP_Barske = self.__analysis_Lobanoff(u_1, u_2, Q_design)[2]
-        self.static_head_coefficient_BEP_Lock = Lock_results[5]
+        self.total_head_coefficient_BEP_Barske = self.__analysis_Lobanoff(u_1, u_2, Q_design)[3]
+        self.total_head_coefficient_BEP_Lock = self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_inlet, T_upstream,
+                                            self.eta_losses_design, self.K_factor_design)[6]
         mdot_design = rho * Q_design # kg/s
         self.analysis_results_design = self.analyse(fluid, mdot_design, RPM, p_upstream, T_upstream,
                                                     self.default_analysis_method, K_factor, eta_losses,
@@ -946,8 +940,8 @@ class BarskePump:
     
     def __analysis_Barske(self, u_1, u_2, v_inlet, v_3, v_4, no_prerotation):
         """A method to analyse the pump using traditional Barske approach with head coefficient. Unlike
-         method analysis_Lobanoff, can be used off design point. It is asummed in this approach that head coefficient
-         is constant.
+         method analysis_Lobanoff, can be used off design point. The total-head coefficient is held constant before
+         breakdown.
 
         :param float or int u_1: Velocity of the leading edge of the impeller, m/s
         :param float or int u_2: Tip velocity of the impeller, m/s
@@ -979,23 +973,14 @@ class BarskePump:
         H_total_ideal = H_s + H_d
         H_static_ideal = H_total_ideal + (v_inlet**2 - v_4**2) / (2 * self.g)
 
-        # Calculate real static head. If the same prerotation assumption is used for analysis as in the case
-        # of impeller design, use already calculated static head coefficient
-        if no_prerotation == self.no_prerotation_design:
-            static_head_coefficient = self.static_head_coefficient_BEP_Barske
-        # If no prerotation was assumed for the design, but analysis assumes prerotation, then static head coefficient
-        # needs to be increased
-        elif self.no_prerotation_design and no_prerotation is False:
-            static_head_coefficient = self.static_head_coefficient_BEP_Barske + (u_1 / u_2)**2
-        # If prerotation was not assumed for the design, but analysis assume prerotation, then static head coefficient
-        # needs to be decreased
-        elif self.no_prerotation_design is False and no_prerotation:
-            static_head_coefficient = self.static_head_coefficient_BEP_Barske - (u_1 / u_2)**2
+        # Use the design total-head coefficient and correct for a change in prerotation assumption.
+        total_head_coefficient = self.total_head_coefficient_BEP_Barske
+        if no_prerotation != self.no_prerotation_design:
+            total_head_coefficient += (-1 if no_prerotation else 1) * (u_1 / u_2)**2
 
-        # Calculate real static head
-        H_static_real = static_head_coefficient * u_2**2 / (2 * self.g)
-        # Calculate real total head
-        H_total_real = H_static_real + (v_4**2 - v_inlet**2) / (2 * self.g)
+        # Calculate real total head, then account for the velocity heads to obtain real static head.
+        H_total_real = total_head_coefficient * u_2**2 / (2 * self.g)
+        H_static_real = H_total_real + (v_inlet**2 - v_4**2) / (2 * self.g)
         # Calculate head loss
         H_loss = H_total_ideal - H_total_real
 
@@ -1039,7 +1024,7 @@ class BarskePump:
         :param float or int p_upstream: Upstream total (tank/reservoir) pressure, Pa
         :param float or int T_upstream: Upstream temperature, K
         :param string analysis_method: Method used for analysis. It should be either "Barske" or "Lock". If "Barske",
-         a constant head coefficient is used to determine pump head. If "Lock", procedure from "A Forced Vortex Pump
+         a constant total-head coefficient is used to determine pump head. If "Lock", procedure from "A Forced Vortex Pump
          for High Speed, High Pressure, Low Flow Applications" by Lock will be used. If not given, a default analysis
           method which was used for sizing will be also used for analysis
         :param float or int eta_losses: Fraction of dynamic head lost in the diffuser, -. By default, the same value

@@ -163,8 +163,8 @@ H_{\mathrm{required}}-H_{\mathrm{model}}(D_2)=0.
 $$
 
 The bracket starts at $1.1D_1$ and extends to twice a diameter estimate based on a typical head coefficient of 1.4.
-The converged geometry and both Lock- and Barske-compatible design coefficients are stored in the object. Lobanoff
-sizing selects Barske as the default off-design analysis method; Lock sizing selects Lock approach.
+The object stores the converged geometry and the design-point total-head coefficients for Barske and Lock.
+Lobanoff sizing selects Barske as the default off-design analysis method. Lock sizing selects Lock approach.
 
 #### Manual geometry assignment
 
@@ -192,8 +192,8 @@ The analysis routes are:
 - `__analysis_Lobanoff(...)`, used for design-point sizing, separates forced-vortex static head and recovered diffuser
   head. With prerotation, the static contribution is $u_2^2/(2g)$; with `no_prerotation=True`, it is
   $(u_2^2-u_1^2)/(2g)$.
-- `__analysis_Barske(...)` uses the stored design-point static-head coefficient off design. It converts between static
-  and total head with inlet and outlet velocity heads and applies the Barske maximum-throat-velocity cutoff.
+- `__analysis_Barske(...)` uses the stored design-point total-head coefficient off design. It derives static head
+  from total head using the inlet and outlet velocity heads and applies the Barske maximum-throat-velocity cutoff.
 - `__analysis_Lock(...)` obtains the ideal Euler head, the operating flow at peak power, the empirical $h_0$ and
   $C_h$ terms, prerotation through `K_factor`, and diffuser loss through `eta_losses`. It also applies Lock's
   vapor-pressure breakdown criterion. 
