@@ -1078,6 +1078,10 @@ class BarskePump:
         # Calculate flow velocity and pressure at the impeller eye
         v_0 = 4 * Q / (np.pi * self.D_0**2)
         p_0 = p_upstream - 0.5 * rho * v_0 ** 2
+        vapor_pressure = fluid.get_vapor_pressure(T_upstream)
+        if vapor_pressure is not None and (p_inlet < vapor_pressure or p_0 < vapor_pressure):
+            raise ValueError("Inlet pipe or impeller-eye pressure is below the fluid vapor pressure."
+                             " Increase upstream pressure or decrease fluid massflow.")
         # Then calculate u_1, v_1m and v_1ax
         omega = RPM * 2 * np.pi / 60 # rad / s
         u_1 = omega * self.D_1 / 2 # m/s
