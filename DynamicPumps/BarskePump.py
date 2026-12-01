@@ -786,7 +786,7 @@ class BarskePump:
         self.verify_design()
 
     def __check_dimensions(self):
-        """A method to reject nonpositive dimensions, blocked flow passages and nonexpanding diffusers."""
+        """Reject nonpositive dimensions, blocked passages, nonexpanding diffusers and oversized shafts."""
         if self.D_4 <= self.D_3:
             raise ValueError("Diffuser outlet diameter D_4 must be greater than throat diameter D_3."
                              "Check input arguments.")
@@ -809,6 +809,10 @@ class BarskePump:
             if not np.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and greater than zero."
                                  f"Check input arguments")
+
+        # Ensure the shaft fits within the hub.
+        if self.D_shaft > self.D_hub:
+            raise ValueError("Shaft diameter D_shaft must be at most hub diameter D_hub.")
 
     @staticmethod
     def __set_hub_diameter(D_hub, D_2):
