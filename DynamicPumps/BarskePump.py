@@ -705,9 +705,18 @@ class BarskePump:
         self.no_prerotation_design = False  # Use the prerotation assumption for the Barske head coefficient, when it
         # is calculated after analysing the impeller with Lock's method
 
-        # It is desirable to find Best Efficiency Point (BEP) to determine stage coefficients at design point.
-        # Calculate quantities which remain constant while searching for BEP
+        # The BEP search requires a positive initial estimate of volumetric flow and positive pressure.
+        if Q_start <= 0:
+            raise ValueError("Q_start must be greater than zero.")
+        vapor_pressure = fluid.get_vapor_pressure(T_upstream)
+        if vapor_pressure is None or p_upstream <= vapor_pressure:
+            raise ValueError("The BEP search requires the upstream pressure to be higher than a fluid vapor pressure.")
+
+        # Use the smaller suction area to keep both the inlet pipe and impeller eye above vapor pressure.
         rho = fluid.get_density(p_upstream, T_upstream) # kg/m^3
+        suction_area = np.pi * min(self.D_inlet, self.D_0)**2 / 4 # m^2
+        Q_limit = suction_area * np.sqrt(2 * (p_upstream - vapor_pressure) / rho) # m^3 / s
+        Q_limit = np.nextafter(Q_limit, 0.0) # Stay just inside the saturation boundary.
         kinematic_viscosity = fluid.get_kinematic_viscosity(p_upstream, T_upstream) # m^2 / s
         omega = RPM * 2 * np.pi / 60 # rad / s
         u_1 = omega * self.D_1 / 2 # m/s
@@ -726,13 +735,8 @@ class BarskePump:
             eta_total = mdot * H_total_real * self.g / P_total # -
             return eta_total
 
-        # Ensure initial Q given is not zero
-        if Q_start <= 0:
-            raise ValueError("Q_start must be greater than zero.")
-
-        # Starting from the user-given estimate, find an upper bound of the columetric flow which encloses the
-        # efficiency maximum. This will allow to use bracketing scheme for finding BEP volumetric flow later on.
-        Q_upper = Q_start # m^3 / s
+        # Find an upper flow bound for the efficiency maximum, starting from the suction limit.
+        Q_upper = min(Q_start, Q_limit) # m^3 / s
         eta_upper = get_total_efficiency(Q_upper)
         # In case Q_start is beyond head breakdown, halve it until positive efficiency is reached
         for i in range(100):
@@ -742,17 +746,14 @@ class BarskePump:
             eta_upper = get_total_efficiency(Q_upper)
         else:
             raise RuntimeError("Could not find positive total efficiency starting from Q_start.")
-        # In case Q_upper is below BEP volumetric flow value, double Q_upper until it is above.
-        # First check if efficiency at halved flow is higher.
         eta_lower = get_total_efficiency(Q_upper / 2)
-        # If it is smaller or equal, it means Q_upper must be increased.
-        if eta_lower <= eta_upper:
-            # Double the upper flow until efficiency stops increasing, placing the maximum inside the bracket
+        if eta_lower <= eta_upper and Q_upper < Q_limit:
+            # Expand the bracket until efficiency stops increasing or the suction limit is reached.
             for i in range(100):
-                Q_trial = 2 * Q_upper # m^3 / s
+                Q_trial = min(2 * Q_upper, Q_limit) # m^3 / s
                 eta_trial = get_total_efficiency(Q_trial)
                 Q_upper = Q_trial
-                if eta_trial <= eta_upper:
+                if eta_trial <= eta_upper or Q_upper >= Q_limit:
                     break
                 eta_upper = eta_trial
             else:
