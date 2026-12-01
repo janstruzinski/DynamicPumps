@@ -954,7 +954,7 @@ class BarskePump:
                 head_coefficient_total, H_s, v_1u)
 
     def __analysis_Lobanoff(self, u_1, u_2, Q):
-        """A method to analyse the pump at design point using eq.11-22 from 'Centrifugal Pumps' by Lobanoff et al.
+        """Analyse the design point using Lobanoff's method with a correction for acceleration into the diffuser throat.
 
         :param float or int u_1: Velocity of the leading edge of the impeller, m/s
         :param float or int u_2: Tip velocity of the impeller, m/s
@@ -972,21 +972,25 @@ class BarskePump:
         # Calculate static head and tangential inlet velocity for the selected prerotation assumption.
         # First, if it is assumed there is no pre-rotation.
         if self.no_prerotation_design:
-            Hs = (u_2**2 - u_1**2) / (2 * self.g)
+            Hs = (u_2**2 - u_1**2) / (2 * self.g) # m
             v_1u = 0.0 # m/s
         else:
-            Hs = u_2**2 / (2 * self.g)
+            Hs = u_2**2 / (2 * self.g) # m
             v_1u = u_1 # m/s
-        # Now calculate the static recovery from the dynamic head
-        Hd = (1 - self.eta_losses_design) * (u_2 * self.flow_coefficient_BEP)**2 / (2 * self.g) * \
-             (1 - (self.A_3 / self.A_4)**2)
-        # Now calculate the real total head. Hd is just a static recovery from dynamic head of the impeller, so dynamic
-        # head at the diffuser outlet must be still added
-        v_4 = 4 * Q / (np.pi * self.D_4**2)
-        H_total_real = Hs + Hd + v_4**2 / (2 * self.g)
+        # Deduct the static head converted to velocity head when the throat flow velocity exceeds the impeller tip speed.
+        # If throat flow velocity is below tip speed, it is assumed that this velocity head difference is dissipated in
+        # line with Lobanoff calculations
+        v_3 = u_2 * self.flow_coefficient_BEP # m/s
+        H_3 = Hs - max(v_3**2 - u_2**2, 0.0) / (2 * self.g) # m
+        # Calculate the static head recovered by the diffuser.
+        Hd = (1 - self.eta_losses_design) * v_3**2 / (2 * self.g) * (1 - (self.A_3 / self.A_4)**2) # m
+        # Add the recovered static head and the remaining diffuser outlet velocity head to the throat static head to
+        # obtain total real head.
+        v_4 = 4 * Q / (np.pi * self.D_4**2) # m/s
+        H_total_real = H_3 + Hd + v_4**2 / (2 * self.g) # m
         # Finally calculate the real static head
-        v_inlet = 4 * Q / (np.pi * self.D_inlet**2)
-        H_static_real = H_total_real + (v_inlet**2 - v_4**2) / (2 * self.g)
+        v_inlet = 4 * Q / (np.pi * self.D_inlet**2) # m/s
+        H_static_real = H_total_real + (v_inlet**2 - v_4**2) / (2 * self.g) # m
         # Calculate the total and static head coefficients (as defined in Gulich)
         head_coefficient_static = 2 * self.g * H_static_real / u_2**2
         head_coefficient_total = 2 * self.g * H_total_real / u_2**2
