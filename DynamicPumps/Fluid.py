@@ -96,13 +96,12 @@ class Fluid:
             return self.get_dynamic_viscosity(p, T) / self.get_density(p, T)
 
     def get_vapor_pressure(self, T):
-        """A method to get vapor pressure of the fluid.
+        """Return the fluid's vapor pressure.
 
-        :param float or int p: Static pressure of the fluid, Pa
-        :param float or int T: Temperature of the fluid, Pa
-
-        :return: Vapor pressure of the fluid, kg/m^3
-        :rtype: float
+        :param float or int T: Fluid temperature in K, used in CoolProp mode.
+        :return: Vapor pressure in Pa. Constant-property fluids return the configured value,
+            which is None if vapor pressure was omitted.
+        :rtype: float or int or None
         """
         if self.use_coolprop:
             self.coolprop_table.update(CoolProp.QT_INPUTS, 1, T)

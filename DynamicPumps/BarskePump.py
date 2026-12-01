@@ -235,8 +235,8 @@ class BarskePump:
         :param float or int t_LE: Leading edge (suction side) thickness, m
         :param float or int D_inlet: Inlet pipe diameter, m
         :param float or int D_shaft: Shaft diameter, m
-        :param float or int V_r_ratio: Ratio of outlet to inlet radial (meridional) velocites through the impeller, -.
-            This is also a ratio of A2 to A1. By default, equal to 1.
+        :param float or int V_r_ratio: Ratio of outlet to inlet meridional velocity through the impeller.
+            This equals A_1 / A_2 using the open inlet and outlet flow areas. The default is 1.
         :param float or int t_TE: Trailing edge (suction side) thickness, m
         :param int n_blades: Number of main blades. By default, 5, which is within a range of 3-6 often mentioned for Barske
             impellers.

@@ -144,7 +144,8 @@ $$
 A_i = L_i\left(\pi D_i-n_b t_i\right).
 $$
 
-The inlet and outlet widths are coupled through `V_r_ratio`, and the remaining blade angles, hub dimensions and casing
+The inlet and outlet widths are coupled through `V_r_ratio`, the outlet-to-inlet meridional velocity ratio.
+It equals $A_1/A_2$ using the open flow areas. The remaining blade angles, hub dimensions and casing
 clearances are derived after the impeller diameter is known.
 
 #### Solving for impeller diameter
@@ -230,8 +231,11 @@ losses heat the fluid according to
 
 $$
 T_4=T_{\mathrm{upstream}}+
-\frac{P_{h,\mathrm{loss}}+P_{f,\mathrm{total}}}{\dot{m}c_p}.
+\frac{P_{h,\mathrm{loss}}+P_{f,\mathrm{total}}}{c_p\max\!\left(\dot{m},10^{-3}\,\mathrm{kg/s}\right)}.
 $$
+
+The calculation evaluates $c_p$ at the static inlet pressure and upstream temperature. The mass-flow floor avoids
+division by zero at shutoff.
 
 Torque is `P_total/omega`. Axial load follows the procedure cited from section 9.2 and Tables 9.1-9.3 of Gülich,
 with hub and casing-step effects. Radial load follows the procedure cited from Table 9.7.
