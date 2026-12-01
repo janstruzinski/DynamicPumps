@@ -44,11 +44,8 @@ class PumpSystem:
         # Create analysis_results list to store analysis_results for each stage
         stages_results = []
 
-        # Create variables for pump system static and total heads, static and total pressure rises, useful and total
-        # powers
-        H_static = 0 # m
+        # Initialize the sums for total head, total pressure rise and powers
         H_total = 0 # m
-        dp_static = 0 # Pa
         dp_total = 0 # Pa
         P_h_useful = 0 # W
         P_total = 0 # W
@@ -61,9 +58,7 @@ class PumpSystem:
             p_0 = analysis_results["p_total_outlet"]
             T_0 = analysis_results["T_4"]
             # Update pump system variables
-            H_static += analysis_results["H_static_real"]
             H_total += analysis_results["H_total_real"]
-            dp_static += analysis_results["dp"]
             dp_total += analysis_results["dp_total"]
             P_h_useful += analysis_results["P_h_useful"]
             P_total += analysis_results["P_total"]
@@ -72,8 +67,14 @@ class PumpSystem:
         p_total_outlet = p_0
         T_outlet = T_0
 
-        # Calculate total to total and static to total efficiency for the whole pump system
+        # Calculate total to total efficiency for the whole pump system
         eta_total = P_h_useful / P_total # -
+
+        # Calculate static pressure rise, head and efficiency using the system inlet and outlet
+        first_stage = stages_results[0]
+        last_stage = stages_results[-1]
+        dp_static = last_stage["p_4"] - first_stage["p_inlet"] # Pa
+        H_static = H_total + (first_stage["v_inlet"]**2 - last_stage["v_4"]**2) / (2 * self.g) # m
         eta_static = mdot * H_static * self.g / P_total # -
 
         # Assemble pump system results dictionary

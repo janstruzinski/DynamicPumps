@@ -256,12 +256,12 @@ assembly.
 
 `analyse(fluid, mdot, RPM, p_upstream, T_upstream)` calls every stage's `analyse(...)` method in list order. All
 stages receive the same mass flow and RPM. After a stage is evaluated, its `p_total_outlet` becomes the next stage's
-upstream pressure and its `T_4` becomes the next stage's upstream temperature. This is the interface that
-future inducer and full-emission pump classes should implement.
+upstream pressure and its `T_4` becomes the next stage's upstream temperature.
 
-The system adds stage static and total heads, static and total pressure rises, useful hydraulic power and shaft
-power. It calculates aggregate total and static efficiency from the summed quantities and returns a tuple containing
-the system result dictionary and a list of individual stage result dictionaries.
+The system adds stage total heads, total pressure rises, useful hydraulic power and shaft power. It calculates the
+static pressure rise from the system inlet and outlet pressures and adjusts total head for the inlet and outlet
+velocity heads to obtain static head. It calculates total and static efficiency and returns a tuple containing the
+system result dictionary and a list of individual stage result dictionaries.
 
 A performance map is generated in this order:
 
