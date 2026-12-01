@@ -1928,6 +1928,12 @@ class BarskePump:
         casing_polygon = self.__get_casing_plot_profile(blade_side_polygon)
         ax_side.plot(casing_polygon[:, 0], casing_polygon[:, 1], label="Pump casing")
 
+        # Project the diffuser throat onto the side view and center it axially on the impeller outlet
+        r3 = D3 / 2
+        z0 = np.mean(blade_side_polygon[-3:-1, 1])
+        ax_side.plot(abs(x0) + r3 * np.cos(theta), z0 + r3 * np.sin(theta),
+                     label="Diffuser throat", linestyle=":")
+
         # Set graph options
         ax_side.set_title("Side view")
         ax_side.set_xlabel("r (mm)")
