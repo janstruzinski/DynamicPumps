@@ -434,10 +434,6 @@ class BarskePump:
             else:
                 raise ValueError("widths_sizing_method must be 'Gulich', 'diameter fraction' or 'Rocketdyne'")
 
-            # Calculate the sharpening angle of the suction side wrt. tangent of D_1. It is the same as local flow
-            # angle. It is assumed that the fluid flows through whole perimeter of D_1.
-            alpha_2 = np.arctan((Q_design / self.A_1) / u_1) * 180 / np.pi # degrees
-
             # Calculate axial and radial clearances between the casing and the impeller.
             s_ax = s_ax_over_D_2 * D_2 # m
             # Radial clearance is calculated such that centerline of the diffuser throat is at D_2
@@ -453,7 +449,7 @@ class BarskePump:
                 raise ValueError("diameter_sizing_method must be 'Lock' or 'Lobanoff'")
 
             return (H, u_2, self.D_3, self.D_4, self.A_1, self.A_2, self.A_3, self.A_4, diffuser_area_ratio, L_diffuser,
-                    self.L_1, self.L_2, alpha_2, s_ax, s_rad)
+                    self.L_1, self.L_2, s_ax, s_rad)
 
         # Now solve the function for D_2 and get all other remaining dimensions. Typical head coefficient for Barske
         # impellers is about 1.4 (Gulich). Bisection is used, so the diameter range is from 1.1x inner diameter to
@@ -462,7 +458,7 @@ class BarskePump:
         self.D_2 = opt.toms748(f=lambda x: H_required - get_impeller_head(x)[0], a=self.D_1 * 1.1, b=2*D_2_estimate)
         # Now get the remaining results
         (H_design, u_2, self.D_3, self.D_4, self.A_1, self.A_2, self.A_3, self.A_4, self.A_4_over_A_3, self.L_diffuser,
-         self.L_1, self.L_2, self.alpha_2, self.s_ax, self.s_rad) = get_impeller_head(self.D_2)
+         self.L_1, self.L_2, self.s_ax, self.s_rad) = get_impeller_head(self.D_2)
 
         # Set the hub diameter using the converged outlet diameter
         if hub_sizing_method == "diameter fraction":
@@ -507,20 +503,30 @@ class BarskePump:
         # Calculate ratio of L_1 to D_1
         self.L_1_over_D_1 = self.L_1 / self.D_1
 
-        # Store the design total-head coefficient for Barske analysis regardless of the sizing method.
-        self.total_head_coefficient_BEP_Barske = self.__analysis_Lobanoff(u_1, u_2, Q_design)[3]
+        # Store the design total-head coefficient for Barske analysis and get Lobanoff's inlet tangential velocity.
+        _, _, _, self.total_head_coefficient_BEP_Barske, v_1u_lobanoff = self.__analysis_Lobanoff(u_1, u_2, Q_design)
 
-        # Store Lock's total-head coefficient for informational purposes.
-        self.total_head_coefficient_BEP_Lock =\
+        # Store Lock's total-head coefficient and get Lock's inlet tangential velocity.
+        _, _, _, _, _, _, self.total_head_coefficient_BEP_Lock, _, v_1u_lock = \
             self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_static_inlet, T_upstream, self.eta_losses_design,
-                                 self.K_factor_design)[6]
+                                 self.K_factor_design)
 
-        # With all dimensions known, full analysis can be performed to get more data about flow and performance.
-        # At the same time, default analysis method can be set.
+        # Set the default analysis method and inlet tangential velocity to be used for sharpening of the LE
         if diameter_sizing_method == "Lobanoff":
             self.default_analysis_method = "Barske"
+            v_1u = v_1u_lobanoff
         else:
             self.default_analysis_method = "Lock"
+            v_1u = v_1u_lock
+
+        # Use a square leading edge for purely radial relative flow.
+        if v_1u == u_1:
+            self.alpha_2 = 0.0 # degrees
+        # If the flow is not radial, align the sharpening angle with the relative inlet flow at the design point.
+        else:
+            self.alpha_2 = np.degrees(np.arctan2(Q_design / self.A_1, u_1 - v_1u)) # degrees
+
+        # Perform full analysis at the design point.
         self.analysis_results_design = \
             self.analyse(fluid, mdot, RPM, p_upstream, T_upstream, self.default_analysis_method, K_factor,
                          eta_losses, no_prerotation, C_friction)
@@ -702,7 +708,7 @@ class BarskePump:
         def get_total_efficiency(Q):
             v_inlet = 4 * Q / (np.pi * self.D_inlet**2) # m/s
             p_inlet = p_upstream - 0.5 * rho * v_inlet**2 # Pa
-            _, H_total_real, _, H_total_ideal, _, _, _, _ = \
+            _, H_total_real, _, H_total_ideal, *_ = \
                 self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, self.eta_losses_design,
                                      self.K_factor_design)
             mdot = rho * Q # kg/s
@@ -860,7 +866,8 @@ class BarskePump:
             - head_coefficient_static (float): Static head coefficient.
             - head_coefficient_total (float): Total head coefficient.
             - H_s (float): Static head at outlet.
-        :rtype: tuple[float, float, float, float, float, float, float, float]
+            - v_1u (float): Absolute tangential flow velocity at the impeller inlet, m/s.
+        :rtype: tuple[float, float, float, float, float, float, float, float, float]
         """
 
         # First find h_0 and C_h factors from digitalized Figure 10a and Figure 10b from Lock. To do so, ratio of
@@ -944,7 +951,7 @@ class BarskePump:
 
         # Now return all the results
         return (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
-                head_coefficient_total, H_s)
+                head_coefficient_total, H_s, v_1u)
 
     def __analysis_Lobanoff(self, u_1, u_2, Q):
         """A method to analyse the pump at design point using eq.11-22 from 'Centrifugal Pumps' by Lobanoff et al.
@@ -958,15 +965,18 @@ class BarskePump:
         - H_total_real (float): Real total head.
         - head_coefficient_static (float): Static head coefficient.
         - head_coefficient_total (float): Total head coefficient.
-        :rtype: tuple[float, float, float, float]
+        - v_1u (float): Absolute tangential flow velocity at the impeller inlet, m/s.
+        :rtype: tuple[float, float, float, float, float]
         """
 
-        # Calculate static head due to forced vortex. First if it is assumed there is no pre-rotation.
+        # Calculate static head and tangential inlet velocity for the selected prerotation assumption.
+        # First, if it is assumed there is no pre-rotation.
         if self.no_prerotation_design:
             Hs = (u_2**2 - u_1**2) / (2 * self.g)
-        # Then if it is assumed there is a prerotation
+            v_1u = 0.0 # m/s
         else:
             Hs = u_2**2 / (2 * self.g)
+            v_1u = u_1 # m/s
         # Now calculate the static recovery from the dynamic head
         Hd = (1 - self.eta_losses_design) * (u_2 * self.flow_coefficient_BEP)**2 / (2 * self.g) * \
              (1 - (self.A_3 / self.A_4)**2)
@@ -980,7 +990,7 @@ class BarskePump:
         # Calculate the total and static head coefficients (as defined in Gulich)
         head_coefficient_static = 2 * self.g * H_static_real / u_2**2
         head_coefficient_total = 2 * self.g * H_total_real / u_2**2
-        return H_static_real, H_total_real, head_coefficient_static, head_coefficient_total
+        return H_static_real, H_total_real, head_coefficient_static, head_coefficient_total, v_1u
     
     def __analysis_Barske(self, u_1, u_2, v_inlet, v_3, v_4, no_prerotation):
         """A method to analyse the pump using traditional Barske approach with head coefficient. Unlike
@@ -992,7 +1002,7 @@ class BarskePump:
         :param float or int v_inlet: Velocity in the inlet pipe, m / s
         :param float or int v_3: Velocity in the diffuser throat, m / s
         :param float or int v_4: Velocity in the diffuser outlet, m / s
-        :param bool no_prerotation: Boolean whether no prerotation assumption should be used. Either True or False.
+        :param bool no_prerotation: Use zero inlet prerotation if True and full inlet prerotation if False.
 
         :return: Tuple containing the results of the Barske pump analysis using method with head coefficient:
             - H_static_real (float): Real static head.
@@ -1003,14 +1013,18 @@ class BarskePump:
             - head_coefficient_static (float): Static head coefficient.
             - head_coefficient_total (float): Total head coefficient.
             - H_s (float): Static head at outlet.
-        :rtype: tuple[float, float, float, float, float, float, float, float]
+            - v_1u (float): Absolute tangential flow velocity at the impeller inlet, m/s.
+        :rtype: tuple[float, float, float, float, float, float, float, float, float]
         """
 
-        # Calculate ideal static head due to forced vortex
+        # Calculate ideal static head and tangential inlet velocity for the selected prerotation assumption.
+        # First if it is assumed there is no pre-rotation.
         if no_prerotation:
             H_s = (u_2**2 - u_1**2) / (2 * self.g)
+            v_1u = 0.0 # m/s
         else:
             H_s = u_2**2 / (2 * self.g)
+            v_1u = u_1 # m/s
         # Calculate ideal dynamic head
         H_d = u_2**2 / (2 * self.g)
         # Calculate ideal total and static heads
@@ -1045,7 +1059,7 @@ class BarskePump:
         head_coefficient_total = 2 * self.g * H_total_real / u_2**2
 
         return (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
-                head_coefficient_total, H_s)
+                head_coefficient_total, H_s, v_1u)
 
     def __calcualate_radial_clearance(self, D_2):
         """A method to calculate radial clearance of the impeller. From the empirical data from Barske (pg. 7 of
@@ -1121,7 +1135,6 @@ class BarskePump:
         u_1 = omega * self.D_1 / 2 # m/s
         v_1ax = 4 * Q / (np.pi * self.D_1**2) # m/s
         v_1m = Q / self.A_1 # m/s
-        w_1 = np.sqrt(u_1**2 + v_1m**2) # m/s
         # Calculate u_2
         u_2 = omega * self.D_2 / 2 # m/s
         # Calculate w_2
@@ -1140,13 +1153,17 @@ class BarskePump:
         # Calculate impeller ideal heads and coefficients depending on the method chosen
         if analysis_method == "Lock":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
-             head_coefficient_total, H_s) =\
+             head_coefficient_total, H_s, v_1u) =\
                 self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, eta_losses, K_factor)
         elif analysis_method == "Barske":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
-             head_coefficient_total, H_s) = self.__analysis_Barske(u_1, u_2, v_inlet, v_3, v_4, no_prerotation)
+             head_coefficient_total, H_s, v_1u) =\
+                self.__analysis_Barske(u_1, u_2, v_inlet, v_3, v_4, no_prerotation)
         else:
             raise ValueError("analysis_method must be 'Lock' or 'Barske'")
+
+        # Calculate the inlet flow speed relative to the blade.
+        w_1 = np.hypot(u_1 - v_1u, v_1m) # m/s
 
         # Calculate p_2. To get difference between static head at the inlet and static head at the outlet, dynamic head
         # at the inlet must be added to static head due to forced vortex in the impeller
