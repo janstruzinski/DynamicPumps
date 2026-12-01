@@ -501,6 +501,9 @@ class BarskePump:
                                 / (self.D_2 - self.D_1) # m
             self.t_splitter_2 = self.t_2 # m
 
+        # Check that all dimensions are finite and positive
+        self.__check_dimensions()
+
         # Calculate ratio of L_1 to D_1
         self.L_1_over_D_1 = self.L_1 / self.D_1
 
@@ -635,15 +638,11 @@ class BarskePump:
         axial_offset = L_1 + t_hub - L_2 - dy_TE
         self.alpha_0 = np.degrees(np.arctan2(radial_span, axial_offset))
 
-        # Calculate diffuser geometry and geometric ratios
+        # Calculate diffuser geometry
         self.A_3 = np.pi * (self.D_3 / 2)**2 # m^2
         self.A_4 = np.pi * (self.D_4 / 2)**2 # m^2
-        self.A_4_over_A_3 = self.A_4 / self.A_3 # -
         self.L_diffuser = ((self.D_4 - self.D_3) / 2) \
                           / np.tan((self.alpha_diffuser / 2) * np.pi / 180) # m
-        self.D_1_over_D_0 = self.D_1 / self.D_0 # -
-        self.D_hub_over_D_1 = self.D_hub / self.D_1 # -
-        self.L_1_over_D_1 = self.L_1 / self.D_1 # -
 
         # Assign the radial clearance for a full-diameter hub
         self.s_rad_hub = s_rad_hub if D_hub == D_2 else None # m
@@ -661,16 +660,26 @@ class BarskePump:
             if not self.D_1 < D_splitter < self.D_2:
                 raise ValueError("D_splitter must give D_1 < D_splitter < D_2.")
             self.D_splitter = D_splitter # m
-            self.D_splitter_over_D_1 = self.D_splitter / self.D_1 # -
             self.t_splitter_1 = t_splitter_1 # m
             self.t_splitter_2 = t_splitter_2 # m
 
-        # Calculate impeller flow areas including blade blockage and meridional velocity ratio
+        # Calculate impeller flow areas including blade blockage
         self.A_1 = self.L_1 * (self.D_1 * np.pi - self.n_blades * self.t_1) # m^2
         outlet_blockage = self.n_blades * self.t_2
         if self.splitter_blades:
             outlet_blockage += self.n_blades * self.t_splitter_2
         self.A_2 = self.L_2 * (self.D_2 * np.pi - outlet_blockage) # m^2
+
+        # Check that all dimensions are finite and positive
+        self.__check_dimensions()
+
+        # Calculate geometric ratios from the checked dimensions
+        self.A_4_over_A_3 = self.A_4 / self.A_3 # -
+        self.D_1_over_D_0 = self.D_1 / self.D_0 # -
+        self.D_hub_over_D_1 = self.D_hub / self.D_1 # -
+        self.L_1_over_D_1 = self.L_1 / self.D_1 # -
+        if self.splitter_blades:
+            self.D_splitter_over_D_1 = self.D_splitter / self.D_1 # -
         self.V_r_ratio = self.A_1 / self.A_2 # -
 
         # Assign design analysis inputs. Other design properties are obtained after finding BEP.
@@ -769,6 +778,31 @@ class BarskePump:
         self.print_analysis_results(self.analysis_results_design)
         # Finally, design can be verified
         self.verify_design()
+
+    def __check_dimensions(self):
+        """A method to reject nonpositive dimensions, blocked flow passages and nonexpanding diffusers."""
+        if self.D_4 <= self.D_3:
+            raise ValueError("Diffuser outlet diameter D_4 must be greater than throat diameter D_3."
+                             "Check input arguments.")
+
+        dimensions = {
+            "D_inlet": self.D_inlet, "D_0": self.D_0, "D_1": self.D_1, "D_2": self.D_2,
+            "D_3": self.D_3, "D_4": self.D_4, "D_hub": self.D_hub, "D_shaft": self.D_shaft,
+            "L_1": self.L_1, "L_2": self.L_2, "L_diffuser": self.L_diffuser,
+            "t_0": self.t_0, "t_1": self.t_1, "t_2": self.t_2,
+            "s_ax": self.s_ax, "s_rad": self.s_rad,
+            "A_1": self.A_1, "A_2": self.A_2, "A_3": self.A_3, "A_4": self.A_4,
+        }
+        if self.s_rad_hub is not None:
+            dimensions["s_rad_hub"] = self.s_rad_hub
+        if self.splitter_blades:
+            dimensions.update(D_splitter=self.D_splitter, t_splitter_1=self.t_splitter_1,
+                              t_splitter_2=self.t_splitter_2)
+
+        for name, value in dimensions.items():
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and greater than zero."
+                                 f"Check input arguments")
 
     @staticmethod
     def __set_hub_diameter(D_hub, D_2):
