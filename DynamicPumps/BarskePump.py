@@ -192,7 +192,8 @@ class BarskePump:
                         s_ax_over_D_2 = 0.01, v_0 = 3.6576, u_1 = 45.72, flow_coefficient_inlet = 0.07,
                         L_1_over_D_1 = 0.25, r_factor = 0.8, eta_losses = 0.194, K_factor = 0.17,
                         no_prerotation = False, D_diffuser_outlet = None, s_rad_hub_over_D_2 = 0.01,
-                        splitter_blades = False, D_splitter_over_D_1 = None, C_friction = 1):
+                        splitter_blades = False, D_splitter_over_D_1 = None, C_friction = 1,
+                        bracket_multiplier=(1.1, 2)):
         """A method to size the Barske pump. It updates parameters of the BarskePump object.
 
         :param Fluid fluid: Fluid object representing fluid used for the sizing of the Barske Pump.
@@ -285,6 +286,9 @@ class BarskePump:
             and equals t_TE at D_2.
         :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
             Must be greater than zero.
+        :param list or tuple bracket_multiplier: Two multipliers for the impeller diameter solver bracket.
+            The first scales D_1 for the lower bound and the second scales the D_2 estimate for the upper bound.
+             The defaults are 1.1 and 2.
         """
 
         # First clear the object to start from a blank state
@@ -451,11 +455,17 @@ class BarskePump:
             return (H, u_2, self.D_3, self.D_4, self.A_1, self.A_2, self.A_3, self.A_4, diffuser_area_ratio, L_diffuser,
                     self.L_1, self.L_2, s_ax, s_rad)
 
-        # Now solve the function for D_2 and get all other remaining dimensions. Typical head coefficient for Barske
-        # impellers is about 1.4 (Gulich). Bisection is used, so the diameter range is from 1.1x inner diameter to
-        # 2x diameter sized with head coefficient of 1.4.
+        # Bracket D_2 using the inlet diameter and an estimate based on a typical Barske head coefficient of 1.4.
         D_2_estimate = (2 / omega) * np.sqrt(2 * self.g * H_required / 1.4)
-        self.D_2 = opt.toms748(f=lambda x: H_required - get_impeller_head(x)[0], a=self.D_1 * 1.1, b=2*D_2_estimate)
+        lower_multiplier, upper_multiplier = bracket_multiplier
+        D_2_lower = self.D_1 * lower_multiplier
+        D_2_upper = D_2_estimate * upper_multiplier
+        try:
+            self.D_2 = opt.toms748(f=lambda x: H_required - get_impeller_head(x)[0], a=D_2_lower, b=D_2_upper)
+        except (ValueError, RuntimeError, ArithmeticError) as error:
+            print(f"Warning. Impeller diameter sizing failed with bracket [{D_2_lower:g}, {D_2_upper:g}] m.\n"
+                  f"{error}\nCheck the sizing inputs or adjust bracket_multiplier.")
+            raise
         # Now get the remaining results
         (H_design, u_2, self.D_3, self.D_4, self.A_1, self.A_2, self.A_3, self.A_4, self.A_4_over_A_3, self.L_diffuser,
          self.L_1, self.L_2, self.s_ax, self.s_rad) = get_impeller_head(self.D_2)

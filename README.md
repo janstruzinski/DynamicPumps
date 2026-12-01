@@ -162,7 +162,11 @@ $$
 H_{\mathrm{required}}-H_{\mathrm{model}}(D_2)=0.
 $$
 
-The bracket starts at $1.1D_1$ and extends to twice a diameter estimate based on a typical head coefficient of 1.4.
+`bracket_multiplier` sets the lower and upper diameter bounds. Its default values are `[1.1, 2]`, so the bracket runs
+from $1.1D_1$ to twice the diameter estimate based on a typical head coefficient of 1.4. The first multiplier scales
+$D_1$ and the second scales that estimate. If the solve fails, sizing prints the bracket and solver error and raises
+the original exception. 
+
 The object stores the converged geometry and the design-point total-head coefficients for Barske and Lock.
 Lobanoff sizing selects Barske as the default off-design analysis method. Lock sizing selects Lock approach.
 
