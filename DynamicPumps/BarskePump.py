@@ -163,7 +163,7 @@ class BarskePump:
                                         "v_1m": None,  # Absolute flow meridional velocity at the impeller inlet, m/s
                                         "w_1": None,  # Relative flow velocity at the impeller inlet, m/s
                                         "u_2": None, # Blade velocity at the impeller outlet, m/s
-                                        "w_2": None,  # Relative flow velocity at the impeller inlet, m/s
+                                        "w_2": None,  # Relative flow velocity at the impeller outlet, m/s
                                         "v_3": None, # Fluid velocity in the diffuser throat, m/s
                                         "v_4": None, # Fluid velocity at the diffuser outlet, m/s
                                         "T_4": None,  # Outlet temperature, K
@@ -507,7 +507,7 @@ class BarskePump:
         _, _, _, self.total_head_coefficient_BEP_Barske, v_1u_lobanoff = self.__analysis_Lobanoff(u_1, u_2, Q_design)
 
         # Store Lock's total-head coefficient and get Lock's inlet tangential velocity.
-        _, _, _, _, _, _, self.total_head_coefficient_BEP_Lock, _, v_1u_lock = \
+        _, _, _, _, _, _, self.total_head_coefficient_BEP_Lock, _, v_1u_lock, _ = \
             self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_static_inlet, T_upstream, self.eta_losses_design,
                                  self.K_factor_design)
 
@@ -867,7 +867,8 @@ class BarskePump:
             - head_coefficient_total (float): Total head coefficient.
             - H_s (float): Static head at outlet.
             - v_1u (float): Absolute tangential flow velocity at the impeller inlet, m/s.
-        :rtype: tuple[float, float, float, float, float, float, float, float, float]
+            - v_2u (float): Absolute tangential flow velocity at the impeller outlet, m/s.
+        :rtype: tuple[float, float, float, float, float, float, float, float, float, float]
         """
 
         # First find h_0 and C_h factors from digitalized Figure 10a and Figure 10b from Lock. To do so, ratio of
@@ -922,8 +923,7 @@ class BarskePump:
         H_loss = H_total_ideal - H_total_real
         # We would like to obtain static head at the impeller exit. Lock does not give it, however, it can be derived
         # from the first principles. This can be done by using Euler pump equation to estimate the tangential exit
-        # velocity and subtract the absolute velocity head from the total ideal head. It is just an approximation,
-        # since in partial emission impeller the flow is not leaving through the whole circumference.
+        # velocity and subtract the absolute velocity head from the total ideal head.
         # Estimate tangential velocity at the impeller exit
         v_2u = (self.g * H_total_ideal + u_1 * v_1u) / u_2 # m/s
         # Calculate static head at impeller exit
@@ -951,7 +951,7 @@ class BarskePump:
 
         # Now return all the results
         return (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
-                head_coefficient_total, H_s, v_1u)
+                head_coefficient_total, H_s, v_1u, v_2u)
 
     def __analysis_Lobanoff(self, u_1, u_2, Q):
         """Analyse the design point using Lobanoff's method with a correction for acceleration into the diffuser throat.
@@ -1141,8 +1141,6 @@ class BarskePump:
         v_1m = Q / self.A_1 # m/s
         # Calculate u_2
         u_2 = omega * self.D_2 / 2 # m/s
-        # Calculate w_2
-        w_2 = Q / self.A_2 # m/s
         # Calculate v_3 and v_4
         v_3 = 4 * Q / (np.pi * self.D_3 ** 2) # m/s
         v_4 = 4 * Q / (np.pi * self.D_4 ** 2) # m/s
@@ -1157,12 +1155,19 @@ class BarskePump:
         # Calculate impeller ideal heads and coefficients depending on the method chosen
         if analysis_method == "Lock":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
-             head_coefficient_total, H_s, v_1u) =\
+             head_coefficient_total, H_s, v_1u, v_2u) =\
                 self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, eta_losses, K_factor)
+            # Calculate the exit flow speed relative to the blade using Lock's tangential velocity estimate.
+            # It is just an engineering approximation, since in partial emission impellers, the flow is not leaving
+            # through whole circumference
+            w_2 = np.hypot(Q / self.A_2, v_2u - u_2) # m/s
         elif analysis_method == "Barske":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
              head_coefficient_total, H_s, v_1u) =\
                 self.__analysis_Barske(u_1, u_2, v_inlet, v_3, v_4, no_prerotation)
+            # In Barske approach, the tangential velocity of the flow at the impeller exit equals blade velocity, hence
+            # relative velocity is just meridional velociyt. Again, it is just an approximation.
+            w_2 = Q / self.A_2 # m/s
         else:
             raise ValueError("analysis_method must be 'Lock' or 'Barske'")
 
