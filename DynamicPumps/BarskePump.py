@@ -1,4 +1,5 @@
 import warnings
+from numbers import Real
 import numpy as np
 import functions
 import scipy.optimize as opt
@@ -285,7 +286,7 @@ class BarskePump:
             D_1 < D_splitter < D_2. Splitter thickness is linearly interpolated from the main blade at D_splitter
             and equals t_TE at D_2.
         :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
-            Must be greater than zero.
+            Must be finite and greater than zero.
         :param list or tuple bracket_multiplier: Two multipliers for the impeller diameter solver bracket.
             The first scales D_1 for the lower bound and the second scales the D_2 estimate for the upper bound.
              The defaults are 1.1 and 2.
@@ -294,13 +295,42 @@ class BarskePump:
         # First clear the object to start from a blank state
         self.__reset_design_state()
 
-        # Pump must have at least two blades
-        if n_blades < 2:
-            raise ValueError("n_blades must be at least 2.")
+        # Require a whole number of blades for the impeller geometry.
+        if not isinstance(n_blades, (int, np.integer)) or n_blades < 2:
+            raise ValueError("n_blades must be an integer of at least 2.")
 
-        # Ensure that calibration coefficient for friction power loss is greater than zero
-        if C_friction <= 0:
-            raise ValueError("C_friction must be greater than zero.")
+        # Require a diffuser angle that gives a finite, positive conical diffuser length.
+        if not isinstance(diffuser_angle, Real) or not 0 < diffuser_angle < 180:
+            raise ValueError("diffuser_angle must be between 0 and 180 degrees, exclusive.")
+
+        # Validate the coefficients before calculating head and friction power.
+        self.__check_analysis_coefficients(eta_losses, K_factor)
+
+        # Validate the operating inputs and the parameter used by the selected inlet sizing method.
+        positive_inputs = dict(RPM=RPM, C_friction=C_friction, p_upstream=p_upstream,
+                               dp_total_to_static=dp_total_to_static, T_upstream=T_upstream,
+                               mdot=mdot, D_inlet=D_inlet, D_1_over_D_0=D_1_over_D_0,
+                               V_r_ratio=V_r_ratio, flow_coefficient_outlet=flow_coefficient_outlet)
+        if inlet_sizing_method == "flow velocity":
+            positive_inputs["v_0"] = v_0
+        elif inlet_sizing_method == "blade velocity":
+            positive_inputs["u_1"] = u_1
+        elif inlet_sizing_method == "flow coefficient":
+            positive_inputs["flow_coefficient_inlet"] = flow_coefficient_inlet
+        self.__check_positive_inputs(**positive_inputs)
+
+        # Require an outlet diameter when the selected method uses one directly.
+        if outlet_sizing_method == "outlet diameter" and D_diffuser_outlet is None:
+            raise ValueError("D_diffuser_outlet cannot be None if outlet_sizing_method is 'outlet diameter'.")
+
+        # Require two positive multipliers before computing the diameter bounds.
+        try:
+            lower_multiplier, upper_multiplier = bracket_multiplier
+        except (TypeError, ValueError) as error:
+            raise ValueError("bracket_multiplier must contain two finite, positive numbers.") from error
+        if not all(isinstance(value, Real) and np.isfinite(value) and value > 0
+                   for value in (lower_multiplier, upper_multiplier)):
+            raise ValueError("bracket_multiplier must contain two finite, positive numbers.")
 
         # Get fluid density
         rho = fluid.get_density(p_upstream, T_upstream) # kg/s
@@ -371,6 +401,10 @@ class BarskePump:
                           " To ensure feasible geometry, alpha_1 is set to 90 degrees.")
             alpha_1 = 90 # deg
 
+        # Keep the effective blade angle within the range used by the friction and geometry calculations.
+        if not isinstance(alpha_1, Real) or not 0 < alpha_1 < 180:
+            raise ValueError("alpha_1 must be between 0 and 180 degrees, exclusive.")
+
         # Assign thicknesses and other known quantities
         self.t_0 = t_hub # m
         self.t_1 = t_LE # m
@@ -403,8 +437,6 @@ class BarskePump:
                 self.D_4 = 2 * np.sqrt(self.A_4 / np.pi)  # m
             # If it is done with outlet diameter
             elif outlet_sizing_method == "outlet diameter":
-                if D_diffuser_outlet is None:
-                    raise ValueError("D_diffuser_outlet cannot be None if outlet_sizing_method is 'outlet diameter'.")
                 self.D_4 = D_diffuser_outlet # m
                 self.A_4 = np.pi * (self.D_4 / 2)**2 # m2
             # If wrong input was given
@@ -457,7 +489,6 @@ class BarskePump:
 
         # Bracket D_2 using the inlet diameter and an estimate based on a typical Barske head coefficient of 1.4.
         D_2_estimate = (2 / omega) * np.sqrt(2 * self.g * H_required / 1.4)
-        lower_multiplier, upper_multiplier = bracket_multiplier
         D_2_lower = self.D_1 * lower_multiplier
         D_2_upper = D_2_estimate * upper_multiplier
         try:
@@ -603,19 +634,32 @@ class BarskePump:
         :param float or int t_splitter_2: Splitter blade thickness at its outlet, m. By default, None. Required when
             splitter_blades is True and ignored otherwise.
         :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
-            Must be greater than zero.
+            Must be finite and greater than zero.
         """
 
         # First clear the object to start from a blank state
         self.__reset_design_state()
 
-        # Pump must have at least two blades
-        if n_blades < 2:
-            raise ValueError("n_blades must be at least 2.")
+        # Require a whole number of blades for the impeller geometry.
+        if not isinstance(n_blades, (int, np.integer)) or n_blades < 2:
+            raise ValueError("n_blades must be an integer of at least 2.")
 
-        # Ensure that C_friction is greater than zero.
-        if C_friction <= 0:
-            raise ValueError("C_friction must be greater than zero.")
+        # Require a diffuser angle that gives a finite, positive conical diffuser length.
+        if not isinstance(diffuser_angle, Real) or not 0 < diffuser_angle < 180:
+            raise ValueError("diffuser_angle must be between 0 and 180 degrees, exclusive.")
+
+        # Validate the coefficients before calculating head and friction power.
+        self.__check_analysis_coefficients(eta_losses, K_factor)
+
+        # Validate the operating inputs before calculating friction power or searching for the BEP.
+        self.__check_positive_inputs(RPM=RPM, C_friction=C_friction, Q_start=Q_start,
+                                     p_upstream=p_upstream, T_upstream=T_upstream)
+
+        # Reject blade angles that make the manual geometry or friction calculation invalid.
+        if not isinstance(alpha_1, Real) or not 0 < alpha_1 < 180:
+            raise ValueError("alpha_1 must be between 0 and 180 degrees, exclusive.")
+        if not isinstance(alpha_2, Real) or not np.isfinite(alpha_2):
+            raise ValueError("alpha_2 must be finite.")
 
         # Check if the hub equals impeller outer diameter
         D_hub = self.__set_hub_diameter(D_hub, D_2) # m
@@ -705,9 +749,7 @@ class BarskePump:
         self.no_prerotation_design = False  # Use the prerotation assumption for the Barske head coefficient, when it
         # is calculated after analysing the impeller with Lock's method
 
-        # The BEP search requires a positive initial estimate of volumetric flow and positive pressure.
-        if Q_start <= 0:
-            raise ValueError("Q_start must be greater than zero.")
+        # Start the BEP search above the fluid vapor pressure.
         vapor_pressure = fluid.get_vapor_pressure(T_upstream)
         if vapor_pressure is None or p_upstream <= vapor_pressure:
             raise ValueError("The BEP search requires the upstream pressure to be higher than a fluid vapor pressure.")
@@ -796,6 +838,19 @@ class BarskePump:
         # Finally, design can be verified
         self.verify_design()
 
+    @staticmethod
+    def __check_positive_inputs(**inputs):
+        for name, value in inputs.items():
+            if not isinstance(value, Real) or not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and greater than zero.")
+
+    @staticmethod
+    def __check_analysis_coefficients(eta_losses, K_factor):
+        if not isinstance(eta_losses, Real) or not 0 <= eta_losses <= 1:
+            raise ValueError("eta_losses must be a finite fraction between 0 and 1.")
+        if not isinstance(K_factor, Real) or not np.isfinite(K_factor):
+            raise ValueError("K_factor must be finite.")
+
     def __check_dimensions(self):
         """Reject nonpositive dimensions, blocked passages, nonexpanding diffusers and oversized shafts."""
         if self.D_4 <= self.D_3:
@@ -820,6 +875,10 @@ class BarskePump:
             if not np.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and greater than zero."
                                  f"Check input arguments")
+
+        # Require a positive blade radial span.
+        if self.D_2 <= self.D_1:
+            raise ValueError("Impeller outlet diameter D_2 must be greater than inlet diameter D_1.")
 
         # Ensure the shaft fits within the hub.
         if self.D_shaft > self.D_hub:
@@ -913,7 +972,8 @@ class BarskePump:
             # Raise an error if it is below zero
             if Q_ops_squared < 0:
                 raise ValueError("Lock's peak-flow calculation (Q_ops) has a negative square-root argument. "
-                                 "Check the diffuser loss and the inlet and diffuser outlet diameters.")
+                                 "Check the diffuser loss and the inlet and diffuser outlet diameters or set"
+                                 " K_factor to zero.")
             # Now calculate Q_ops and take into account prerotation losses
             Q_ops = np.sqrt(Q_ops_squared) # m^3 / s
             prerotation_factor = 1 - (Q / Q_ops)
@@ -1112,8 +1172,8 @@ class BarskePump:
          :param bool no_prerotation: Boolean that determines whether no prerotation should be assumed for impeller head
             calculations when analysis_method is "Barske", True or False. By default, the same value as used for the
             design when generating geometry with 'size_dimensions'.
-        :param float or int C_friction: Multiplier for the calculated impeller friction power, -. Must be
-            greater than zero. By default, use the value stored in analysis_results_design.
+        :param float or int C_friction: Multiplier for the calculated impeller friction power, -. Must be finite
+            and greater than zero. By default, use the value stored in analysis_results_design.
 
         :return: A dictionary with the analysis results.
         :rtype: dict
@@ -1121,6 +1181,9 @@ class BarskePump:
 
         # If analysis_method is None, choose default one
         if analysis_method is None: analysis_method = self.default_analysis_method
+        # Require the design diffuser-loss value to be the same as stored value when using Barske's stored head coefficient.
+        if analysis_method == "Barske" and eta_losses is not None and eta_losses != self.eta_losses_design:
+            raise ValueError(f"Barske analysis requires eta_losses to match the design value ({self.eta_losses_design}).")
         # If eta_losses is None, use the same value as the one used for design of the impeller
         if eta_losses is None: eta_losses = self.eta_losses_design
         # If K_factor is None, use the same value as the one used for design of the impeller
@@ -1130,9 +1193,13 @@ class BarskePump:
         # Use the design-point friction coefficient when none is supplied
         if C_friction is None: C_friction = self.analysis_results_design["C_friction"]
 
-        # Ensure that C_friction is greater than zero.
-        if C_friction <= 0:
-            raise ValueError("C_friction must be greater than zero.")
+        # Validate the operating inputs and allow zero flow for shutoff analysis.
+        self.__check_positive_inputs(RPM=RPM, C_friction=C_friction, p_upstream=p_upstream, T_upstream=T_upstream)
+        if not isinstance(mdot, Real) or not np.isfinite(mdot) or mdot < 0:
+            raise ValueError("mdot must be finite and nonnegative.")
+        # Validate the loss and prerotation coefficients when the selected method uses them.
+        if analysis_method == "Lock":
+            self.__check_analysis_coefficients(eta_losses, K_factor)
 
         # Get fluid properties
         rho = fluid.get_density(p_upstream, T_upstream)  # kg/s
