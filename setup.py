@@ -1,7 +1,7 @@
 from setuptools import setup
 
 setup(name='dynamicpumps',
-      version='1.0.0',
+      version='1.1.0',
       description='Python package for sizing and analysis of dynamic pumps',
       url='https://github.com/janstruzinski/DynamicPumps.git',
       author='Jan Struzinski',
