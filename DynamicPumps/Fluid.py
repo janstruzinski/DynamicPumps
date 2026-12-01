@@ -35,6 +35,8 @@ class Fluid:
             self.use_coolprop = True
             # Create CoolProp table for fast interpolation
             self.coolprop_table = cp.AbstractState("TTSE&HEOS", CoolProp_name)
+            # Get maximum pressure of CoolProp tabulation
+            self.max_pressure = self.coolprop_table.keyed_output(CoolProp.iP_max)
             # Assing CoolProp name
             self.CoolProp_name = CoolProp_name
         # If name of the CoolProp fluid is not given, use constant properties
@@ -46,6 +48,7 @@ class Fluid:
             self.dynamic_viscosity = dynamic_viscosity
             self.vapor_pressure = vapor_pressure
             self.specific_heat = specific_heat
+            self.max_pressure = None
 
     def get_density(self, p, T):
         """A method to get density of the fluid.
