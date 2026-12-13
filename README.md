@@ -188,10 +188,8 @@ coefficients are calculated from that operating point.
 #### Hydraulic analysis
 
 `analyse(...)` accepts `fluid`, `mdot`, `RPM`, `p_upstream`, `T_upstream`, `analysis_method`, `K_factor`, `eta_losses`,
-`no_prerotation` and `C_friction`. It recalculates density, viscosity, flow, static inlet conditions and velocities at the eye,
-impeller inlet and outlet, diffuser throat and diffuser outlet for off-design conditions. Optional model coefficients
-like `eta_losses` or `C_friction` can be given based on experimental or CFD data. If not given, they default to the values
-stored during sizing.
+`no_prerotation`, `C_friction`, `C_head` and `C_breakdown`. It recalculates density, viscosity, flow, static inlet conditions
+and velocities at the eye, impeller inlet and outlet, diffuser throat and diffuser outlet for off-design conditions.
 
 The analysis routes are:
 
@@ -199,21 +197,17 @@ The analysis routes are:
   head. With prerotation, the static contribution is $u_2^2/(2g)$; with `no_prerotation=True`, it is
   $(u_2^2-u_1^2)/(2g)$.
 - `__analysis_Barske(...)` uses the stored design-point total-head coefficient off design. It derives static head
-  from total head using the inlet and outlet velocity heads and applies the Barske maximum-throat-velocity cutoff.
+  from total head using the inlet and outlet velocity heads, calculates breakdown volumetric flow from maximum throat velocity,
+  and scales that flow with `C_breakdown`.
 - `__analysis_Lock(...)` obtains the ideal Euler head, the operating flow at peak power, the empirical $h_0$ and
-  $C_h$ terms, prerotation through `K_factor`, and diffuser loss through `eta_losses`. It also applies Lock's
-  vapor-pressure breakdown criterion. 
+  $C_h$ terms, prerotation through `K_factor`, and diffuser loss through `eta_losses`. It numerically finds the flow
+  at which throat pressure reaches vapor pressure and causes head breakdown, and then applies `C_breakdown`.
 
 For all routes, head is converted back to pressure with `functions.get_dP_from_H(...)`. That function numerically
 inverts the head integral with the TOMS 748 method. The result dictionary distinguishes static pressure rise `dp`
 from total pressure rise `dp_total` and includes the outlet total pressure `p_total_outlet`.
 
 #### Losses, power, temperature and loads
-
-The dimensionless coefficient `C_friction` multiplies the calculated impeller paddle-friction power and can be used for
-friction power loss calibration. It can be set from test data or CFD and defaults to `1` in `size_dimensions(...)` and
-`assign_dimensions(...)`. All three methods require a positive coefficient. The analysis results record the
-coefficient used. When omitted from `analyse(...)`, it is read from `analysis_results_design`.
 
 The power balance is
 
@@ -291,8 +285,6 @@ A performance map is generated in this order:
 The current `DynamicPumps/example.py` follows this exact sequence for a single Barske pump. The same sequence applies
 to a multistage list because the map is generated from aggregate system results.
 
-![Pump performance map from the example](images/pump-system-map.png)
-
 ### Fluid
 
 `Fluid` in `DynamicPumps/Fluid.py` provides one property interface to the pump models. It can be constructed in
@@ -313,3 +305,96 @@ report volumetric flow and otherwise passes the same `Fluid` object through ever
 
 Constant-property fluids are useful when a compact engineering approximation is adequate or when CoolProp does not
 contain the working fluid.
+
+## Model Calibration & Code Validation
+
+### Calibration
+
+`C_head`, `C_friction` and `C_breakdown` adjust the models to experimental or CFD data. These positive, dimensionless
+multipliers default to `1` in `size_dimensions(...)` and `assign_dimensions(...)`; `analyse(...)` uses the stored values
+unless the user overrides them.
+
+$$
+h_{0,\mathrm{used}}(r,n)=C_{\mathrm{head}}h_{0,\mathrm{chart}}(r,n),\qquad
+P_{f,\mathrm{used}}=C_{\mathrm{friction}}P_{f,\mathrm{model}},\qquad
+Q_{\max}=C_{\mathrm{breakdown}}Q_{\mathrm{breakdown}}.
+$$
+
+`C_head` scales Lock's head coefficient; `C_friction` scales paddle-friction power. Diffuser loss `eta_losses` and
+Lock's prerotation factor `K_factor` can be also used to fit experimental or CFD data. Both Lock and Barske analysis
+methods apply `C_breakdown` to the calculated volumetric flow that causes the head curve breakdown:
+
+$$
+\begin{aligned}
+\text{Barske's method:}\quad &Q_{\mathrm{breakdown}}=A_3v_{\max},\qquad
+v_{\max}=\sqrt{2gH_{\mathrm{total,real}}+v_{\mathrm{inlet}}^2},\\
+\text{Lock's method:}\quad &H_3(Q_{\mathrm{breakdown}})-H_{vp}(Q_{\mathrm{breakdown}})=0,\qquad
+\end{aligned}
+$$
+
+Lock assumes that the head breaks down when pressure in the throat reaches the vapor pressure of the fluid. Barske
+assumes the head breaks down when dynamic head in the throat is equal to the total pump head. `C_breakdown=1` preserves
+the original assumptions by Lock and Barske; smaller values move the breakdown earlier and larger values move it later
+on the QH curve.
+
+### Validation
+
+The comparison uses data from **Figure 16, p. 446** of
+[Barske (1960), *Development of Some Unconventional Centrifugal Pumps*](https://doi.org/10.1243/PIME_PROC_1960_174_037_02).
+The pump geometry is introduced in the table below, which lists geometry inputs to `assign_dimensions(...)`. Tests were
+performed with water at 12,000 RPM. Inlet conditions are assumed to be 15°C and 3 bar absolute total pressure.
+
+| Input name                            |     Value | Source                                                                                                                                                                                                        |
+|---------------------------------------|----------:|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Impeller inlet diameter, `D_1`        | 34.036 mm | Barske (1960), Fig. 16                                                                                                                                                                                        |
+| Impeller tip diameter, `D_2`          | 99.568 mm | Barske (1960), Fig. 16                                                                                                                                                                                        |
+| Main blades, `n_blades`               |         3 | Barske (1960), Fig. 16                                                                                                                                                                                        |
+| Inlet blade width, `L_1`              |    9.5 mm | Barske (1960), Fig. 7, scaled estimate                                                                                                                                                                        |
+| Outlet blade width, `L_2`             |    6.5 mm | Barske (1960), Fig. 7, scaled estimate                                                                                                                                                                        |
+| Hub web thickness, `t_hub`            |      7 mm | Barske (1960), Fig. 7, scaled estimate                                                                                                                                                                        |
+| Blade tip thickness, `t_TE`           |      4 mm | Barske (1960), Fig. 7, scaled estimate                                                                                                                                                                        |
+| Shaft diameter, `D_shaft`             |     14 mm | Barske (1960), Fig. 7 scaled estimate                                                                                                                                                                         |
+| Blade inlet thickness, `t_LE`         |     20 mm | Barske (1960), Fig. 7, scaled estimate                                                                                                                                                                        |
+| Inlet pipe diameter, `D_inlet`        |  19.05 mm | Assumed dimension based on the volumetric flow                                                                                                                                                                |
+| Eye diameter, `D_0`                   |  30.94 mm | Barske (1953), *The Design of Open Impeller Centrifugal Pumps*, p. 7 recommends `D_1` slightly larger than `D_0`, so ratio 1.1 was assumed                                                                    |
+| Hub diameter, `D_hub`                 |  37.44 mm | Assumed `D_hub_over_D_1=1.1`                                                                                                                                                                                  |
+| Diffuser throat diameter, `D_3`       |   6.27 mm | Assumed `flow_coefficient_outlet=0.8` at the plotted BEP. This is a common value according to Lobanoff and Ross (1992), *Centrifugal Pumps: Design and Application*, p. 180                                   |
+| Diffuser outlet diameter, `D_4`       |  19.05 mm | Equal to `D_inlet`                                                                                                                                                                                            |
+| Axial clearance, `s_ax`               |  0.996 mm | Barske (1953), *The Design of Open Impeller Centrifugal Pumps*, p. 7 recommends `s_ax_over_D_2=0.01`                                                                                                          |
+| Radial clearance, `s_rad`             |   3.13 mm | `D_3/2` was assumed to fit the throat diameter in the annular casing                                                                                                                                          |
+| Diffuser full angle, `diffuser_angle` |        8° | Common angle for diffusers                                                                                                                                                                                    |
+| Rear blade angle, `alpha_1`           |       90° | Barske (1960), Fig. 7                                                                                  |
+
+Figure 7 dimensions are scaled to the reported tip diameter of the "similar" impeller, which test data is in Figure 16 in Barske (1960).
+
+Head and shaft power of the model were fitted with calibration coefficients and settings to the nine test data points from
+Figure 16. `C_breakdown` remains a very rough because throat geometry and inlet total pressure are assumed.
+The table below introduces calibrated settings.
+
+| Method | `C_head` | `K_factor` | `C_friction` | `eta_losses` | `C_breakdown` (rough) | `no_prerotation` | Head absolute error | Shaft-power absolute error | Efficiency absolute error |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| Barske | Inactive | Inactive | 1.4310 | 0.5183 | ≈0.8069 | `True` | 2.89% | 3.24% | 3.24% |
+| Lock | 1.2478 | 1.0000 | 1.7422 | 0.3743 | ≈0.7166 | Inactive | 1.50% | 2.46% | 1.67% |
+
+Errors are averages of the absolute relative differences over the nine paired readings, expressed in %. The QH and
+efficiency curves are compared in the diagrams below between experimental data from Barske and the DynamicPumps
+
+![Comparison of static QH curves between experimental data from Barske (1960) and calibrated DynamicPumps models](images/barske-calibrated-head-flow.png)
+
+
+![Comparison of the pump static efficiency against volumetric flow between experimental data from Barske (1960) and calibrated DynamicPumps models](images/barske-calibrated-efficiency-flow.png)
+
+The models overpredict efficiency without loss calibration. For comparison, [Lobanoff and Ross, *Centrifugal Pumps:
+Design and Application*, 2nd ed., ch. 11, p. 180](https://www.sciencedirect.com/book/9780872012004/centrifugal-pumps)
+use about 20% diffuser loss, while calibrated values of `eta_loss` vary from 37% to 52% depending on analysis method.
+Similarly, friction power must be increased by 43%-74% depending on analysis method to match the experimental data. 
+Preferably, these values should be similar for both models, but too little experimental data is available online to 
+choose some general values that fit many designs and both analysis methods. Furthermore, the fitted coefficients depend
+on the assumed geometry, so the values above have some degree of uncertainty when applied to other designs. Nevertheless,
+after calibration both efficiency curve, head breakdown are matched well. QH curve is also matched well enough for
+preliminary design in the case of Lock's approach. Consequently, these settings may serve as initial estimates for new
+designs.  
+
+Additional experimental or CFD data with geometry, fluid properties and test conditions would be very useful to further
+calibrate and validate DynamicPumps. If you are using my tools and have such data, I would appreciate help to make 
+DynamicPumps better for everyone! 

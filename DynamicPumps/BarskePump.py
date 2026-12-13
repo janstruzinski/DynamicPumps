@@ -141,7 +141,10 @@ class BarskePump:
                                         "P_h_losses": None, # Hydraulic power losses, W
                                         "P_h_total": None,  # Total hydraulic power, W
                                         "P_total": None,  # Total pump power, W
-                                        "C_friction": None, # Calibration coefficient for the impeller friction power, -
+                                        "C_friction": None, # Calibration multiplier for the impeller friction power, -
+                                        "C_head": None, # Calibration multiplier for Lock's h_0, -
+                                        "C_breakdown": None, # Calibration multiplier for volumetric flow that causes
+                                        # head curve breakdown, -
                                         "P_f_impeller": None,  # Power to overcome friction for the impeller, W
                                         "P_f_total": None, # Total friction power loss, W
                                         "eta_total": None, # Pump total efficiency, -
@@ -194,7 +197,7 @@ class BarskePump:
                         L_1_over_D_1 = 0.25, r_factor = 0.8, eta_losses = 0.194, K_factor = 0.17,
                         no_prerotation = False, D_diffuser_outlet = None, s_rad_hub_over_D_2 = 0.01,
                         splitter_blades = False, D_splitter_over_D_1 = None, C_friction = 1,
-                        bracket_multiplier=(1.1, 2)):
+                        bracket_multiplier=(1.1, 2), C_head=1, C_breakdown=1):
         """A method to size the Barske pump. It updates parameters of the BarskePump object.
 
         :param Fluid fluid: Fluid object representing fluid used for the sizing of the Barske Pump.
@@ -285,11 +288,15 @@ class BarskePump:
             By default, None. Required when splitter_blades is True and ignored otherwise. Must give
             D_1 < D_splitter < D_2. Splitter thickness is linearly interpolated from the main blade at D_splitter
             and equals t_TE at D_2.
-        :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
+        :param float or int C_friction: Calibration multiplier for the calculated impeller friction power, -. By default, 1.
             Must be finite and greater than zero.
         :param list or tuple bracket_multiplier: Two multipliers for the impeller diameter solver bracket.
             The first scales D_1 for the lower bound and the second scales the D_2 estimate for the upper bound.
              The defaults are 1.1 and 2.
+        :param float or int C_head: Calibration multiplier for Lock's h_0 coefficient. By default, 1.
+            Must be finite and greater than zero.
+        :param float or int C_breakdown: Calibration multiplier for the volumetric flow that causes the head curve
+         breakdown. By default, 1. Must be finite and greater than zero.
         """
 
         # First clear the object to start from a blank state
@@ -307,10 +314,10 @@ class BarskePump:
         self.__check_analysis_coefficients(eta_losses, K_factor)
 
         # Validate the operating inputs and the parameter used by the selected inlet sizing method.
-        positive_inputs = dict(RPM=RPM, C_friction=C_friction, p_upstream=p_upstream,
-                               dp_total_to_static=dp_total_to_static, T_upstream=T_upstream,
-                               mdot=mdot, D_inlet=D_inlet, D_1_over_D_0=D_1_over_D_0,
-                               V_r_ratio=V_r_ratio, flow_coefficient_outlet=flow_coefficient_outlet)
+        positive_inputs = dict(RPM=RPM, C_friction=C_friction, C_head=C_head, C_breakdown=C_breakdown,
+                               p_upstream=p_upstream, dp_total_to_static=dp_total_to_static, T_upstream=T_upstream,
+                               mdot=mdot, D_inlet=D_inlet, D_1_over_D_0=D_1_over_D_0, V_r_ratio=V_r_ratio,
+                               flow_coefficient_outlet=flow_coefficient_outlet)
         if inlet_sizing_method == "flow velocity":
             positive_inputs["v_0"] = v_0
         elif inlet_sizing_method == "blade velocity":
@@ -477,8 +484,8 @@ class BarskePump:
 
             # Analyse performance either with Lobanoff or Lock method
             if diameter_sizing_method == "Lock":
-                H = self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_static_inlet, T_upstream, self.eta_losses_design,
-                                         self.K_factor_design)[0]
+                H = self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_upstream, T_upstream, self.eta_losses_design,
+                                         self.K_factor_design, C_head, C_breakdown)[0]
             elif diameter_sizing_method == "Lobanoff":
                 H = self.__analysis_Lobanoff(u_1, u_2, Q_design)[0]
             else:
@@ -549,8 +556,8 @@ class BarskePump:
 
         # Store Lock's total-head coefficient and get Lock's inlet tangential velocity.
         _, _, _, _, _, _, self.total_head_coefficient_BEP_Lock, _, v_1u_lock, _ = \
-            self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_static_inlet, T_upstream, self.eta_losses_design,
-                                 self.K_factor_design)
+            self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_upstream, T_upstream, self.eta_losses_design,
+                                 self.K_factor_design, C_head, C_breakdown)
 
         # Set the default analysis method and inlet tangential velocity to be used for sharpening of the LE
         if diameter_sizing_method == "Lobanoff":
@@ -570,7 +577,7 @@ class BarskePump:
         # Perform full analysis at the design point.
         self.analysis_results_design = \
             self.analyse(fluid, mdot, RPM, p_upstream, T_upstream, self.default_analysis_method, K_factor,
-                         eta_losses, no_prerotation, C_friction)
+                         eta_losses, no_prerotation, C_friction, C_head, C_breakdown)
 
         # It may happen that the numerical solver finds a geometry for which head breakdown occurs due to sign change
         # at this point. The check below ensures such sizing is rejected.
@@ -591,7 +598,8 @@ class BarskePump:
     def assign_dimensions(self, fluid, RPM, Q_start, p_upstream, T_upstream, D_inlet, D_0, D_1, D_2, D_3, D_4,
                           D_hub, D_shaft, L_1, L_2, s_ax, s_rad, t_hub, t_LE, t_TE, alpha_1, alpha_2,
                           n_blades, diffuser_angle, eta_losses=0.194, K_factor=0.17, s_rad_hub=None,
-                          splitter_blades=False, D_splitter=None, t_splitter_1=None, t_splitter_2=None, C_friction=1):
+                          splitter_blades=False, D_splitter=None, t_splitter_1=None, t_splitter_2=None, C_friction=1,
+                          C_head=1, C_breakdown=1):
         """A method to manually assign the Barske pump geometry. It updates parameters of the BarskePump object and
         finds the Best Efficiency Point by maximizing total-to-total efficiency with Lock's analysis method.
 
@@ -633,8 +641,12 @@ class BarskePump:
             splitter_blades is True and ignored otherwise.
         :param float or int t_splitter_2: Splitter blade thickness at its outlet, m. By default, None. Required when
             splitter_blades is True and ignored otherwise.
-        :param float or int C_friction: Multiplier for the calculated impeller friction power, -. By default, 1.
+        :param float or int C_friction: Calibration multiplier for the calculated impeller friction power, -. By default, 1.
             Must be finite and greater than zero.
+        :param float or int C_head: Calibration multiplier for Lock's h_0 coefficient. By default, 1.
+            Must be finite and greater than zero.
+        :param float or int C_breakdown: Calibration multiplier for the volumetric flow that causes head breakdown.
+            By default, 1. Must be finite and greater than zero.
         """
 
         # First clear the object to start from a blank state
@@ -652,7 +664,8 @@ class BarskePump:
         self.__check_analysis_coefficients(eta_losses, K_factor)
 
         # Validate the operating inputs before calculating friction power or searching for the BEP.
-        self.__check_positive_inputs(RPM=RPM, C_friction=C_friction, Q_start=Q_start,
+        self.__check_positive_inputs(RPM=RPM, C_friction=C_friction, C_head=C_head,
+                                     C_breakdown=C_breakdown, Q_start=Q_start,
                                      p_upstream=p_upstream, T_upstream=T_upstream)
 
         # Reject blade angles that make the manual geometry or friction calculation invalid.
@@ -767,11 +780,9 @@ class BarskePump:
 
         # Define function that calculates total efficiency for iterative BEP search
         def get_total_efficiency(Q):
-            v_inlet = 4 * Q / (np.pi * self.D_inlet**2) # m/s
-            p_inlet = p_upstream - 0.5 * rho * v_inlet**2 # Pa
             _, H_total_real, _, H_total_ideal, *_ = \
-                self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, self.eta_losses_design,
-                                     self.K_factor_design)
+                self.__analysis_Lock(u_2, u_1, Q, fluid, p_upstream, T_upstream, self.eta_losses_design,
+                                     self.K_factor_design, C_head, C_breakdown)
             mdot = rho * Q # kg/s
             P_total = mdot * H_total_ideal * self.g + P_f_impeller # W
             eta_total = mdot * H_total_real * self.g / P_total # -
@@ -810,16 +821,14 @@ class BarskePump:
         Q_design = solution.x # m^3 / s
 
         # Calculate design coefficients and perform full analysis at BEP
-        v_inlet = 4 * Q_design / (np.pi * self.D_inlet**2) # m/s
-        p_inlet = p_upstream - 0.5 * rho * v_inlet**2 # Pa
         self.flow_coefficient_BEP = 4 * Q_design / (np.pi * self.D_3**2 * u_2) # -
         self.total_head_coefficient_BEP_Barske = self.__analysis_Lobanoff(u_1, u_2, Q_design)[3]
-        self.total_head_coefficient_BEP_Lock = self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_inlet, T_upstream,
-                                            self.eta_losses_design, self.K_factor_design)[6]
+        self.total_head_coefficient_BEP_Lock = self.__analysis_Lock(u_2, u_1, Q_design, fluid, p_upstream, T_upstream,
+                                            self.eta_losses_design, self.K_factor_design, C_head, C_breakdown)[6]
         mdot_design = rho * Q_design # kg/s
         self.analysis_results_design = self.analyse(fluid, mdot_design, RPM, p_upstream, T_upstream,
                                                     self.default_analysis_method, K_factor, eta_losses,
-                                                    self.no_prerotation_design, C_friction)
+                                                    self.no_prerotation_design, C_friction, C_head, C_breakdown)
 
         # It may happen that at the found design point of the pump is in the breakdown region. The check below ensures
         # such geometry is rejected.
@@ -898,13 +907,13 @@ class BarskePump:
         raise ValueError(f"Hub diameter D_hub ({D_hub:.16g} m) must be at most the impeller outlet diameter "
                          f"D_2 ({D_2:.16g} m).")
 
-    def __calculate_friction_power(self, rho, kinematic_viscosity, RPM, C_friction):
+    def __calculate_friction_power(self, rho, kinematic_viscosity, RPM, C_friction=1):
         """A method to calculate paddle power required to overcome friction for the impeller.
 
         :param float or int rho: Fluid density, kg / m^3.
         :param float or int kinematic_viscosity: Fluid kinematic viscosity, m^2 / s.
         :param float or int RPM: Rotations Per Minute, 1 / minute.
-        :param float or int C_friction: Multiplier for the calculated impeller friction power, -.
+        :param float or int C_friction: Calibration multiplier for the calculated impeller friction power, -. By default, 1.
 
         :return: Paddle power required to overcome friction for the impeller, W.
         :rtype: float
@@ -918,7 +927,7 @@ class BarskePump:
         P_f_impeller = dummy_1a * dummy_1b * (dummy_1c * dummy_1d + dummy_1e) * self.HP_to_W # W
         return C_friction * P_f_impeller
 
-    def __analysis_Lock(self, u_2, u_1, Q, fluid, p_inlet, T_inlet, eta_losses, K_factor):
+    def __analysis_Lock(self, u_2, u_1, Q, fluid, p_upstream, T_inlet, eta_losses, K_factor, C_head=1, C_breakdown=1):
         """A method to analyse the pump using Lock's method presented in 'A Forced
             Vortex Pump for High Speed, High Pressure, Low Flow Applications'.
 
@@ -926,10 +935,14 @@ class BarskePump:
         :param float or int u_1: Leading edge velocity of the impeller, m/s
         :param float or int Q: Volumetric flow, m^3 / s.
         :param Fluid fluid: Object representing fluid used for the analysis.
-        :param float or int p_inlet: Static pressure in the inlet pipe, Pa.
+        :param float or int p_upstream: Upstream total (tank/reservoir) pressure, Pa.
         :param float or int T_inlet: Static temperature in the inlet pipe, K.
         :param float or int eta_losses: Fraction of dynamic head lost in the diffuser, -.
         :param float or int K_factor: Factor for prerotation at zero flow as a fraction of inlet tip speed, -.
+        :param float or int C_head: Calibration multiplier for Lock's h_0 coefficient. By default, 1.
+            Must be finite and greater than zero.
+        :param float or int C_breakdown: Calibration multiplier for the volumetric flow that causes head curve breakdown.
+            By default, 1. Must be finite and greater than zero.
 
         :return: Tuple containing the results of the Barske pump analysis using Lock's method:
             - H_static_real (float): Real static head.
@@ -945,12 +958,19 @@ class BarskePump:
         :rtype: tuple[float, float, float, float, float, float, float, float, float, float]
         """
 
+        # Get the inlet fluid density
+        rho = fluid.get_density(p_upstream, T_inlet) # kg/m^3
+        # Calculate the inlet velocity
+        v_inlet = 4 * Q / (np.pi * self.D_inlet**2) # m/s
+        # Calculate the static inlet pressure
+        p_inlet = p_upstream - 0.5 * rho * v_inlet**2 # Pa
+
         # First find h_0 and C_h factors from digitalized Figure 10a and Figure 10b from Lock. To do so, ratio of
         # impeller radii and blade spacing to length ratio need to be found. Only main blades are counted here.
         r_ratio = self.D_1 / self.D_2
         blade_spacing_length_ratio = (self.D_1 * np.pi / self.n_blades) / ((self.D_2 - self.D_1) / 2)
         # Use interpolators created during object construction
-        h_0 = self.h_0(r_ratio, self.n_blades)
+        h_0 = C_head * self.h_0(r_ratio, self.n_blades)
         C_h = self.C_h(blade_spacing_length_ratio)
 
         # First calculate the base head, diffuser loss coefficient and velocity-head coefficient.
@@ -958,36 +978,44 @@ class BarskePump:
         dummy_1b = eta_losses * 24 * (self.g * self.D_3**4 * np.pi**2)**(-1) * (1 - (self.D_3 / self.D_4)**2)**2
         dummy_1c = 24 * (self.D_4**(-4) - self.D_inlet**(-4)) / (np.pi**2 * self.g)
 
-        # Now calculate total head without diffuser losses. Lock's method was modified for the case in which
-        # meridional velocity is not constant, hence the term with K coefficient is also multiplied by V_r ratio.
-        # For now set it equal to the base head
-        H_total_wo_diff_loss = dummy_1a
-        # If there is no prerotation, tangential velocity at inlet is v_1u.
-        v_1u = 0.0 # m/s
-        # If there is prerotation present, add prerotation loss
-        if K_factor != 0:
-            # Now determine Q_ops for which peak power value occurs. Lock derived the expression for imperial units and some
-            # simplifications, but here derived solution for SI units is used.
-            Q_ops_squared = dummy_1a / (dummy_1b + dummy_1c)
-            # Raise an error if it is below zero
-            if Q_ops_squared < 0:
-                raise ValueError("Lock's peak-flow calculation (Q_ops) has a negative square-root argument. "
-                                 "Check the diffuser loss and the inlet and diffuser outlet diameters or set"
-                                 " K_factor to zero.")
-            # Now calculate Q_ops and take into account prerotation losses
-            Q_ops = np.sqrt(Q_ops_squared) # m^3 / s
-            prerotation_factor = 1 - (Q / Q_ops)
-            # Calculate tangential velocity at inlet
-            v_1u = K_factor * prerotation_factor * u_1 # m/s
-            # Calculate total head without diffuser losses
-            H_total_wo_diff_loss -= (C_h * K_factor * self.V_r_ratio * (u_2**2 / self.g)
-                                    * (self.D_1 / self.D_2) * prerotation_factor)
-        # Total head without diffuser losses is equal to total ideal head in Lock's method
-        H_total_ideal = H_total_wo_diff_loss
-        # Also calculate static head
-        H_static_ideal = H_total_ideal + (- dummy_1c / 3) * Q ** 2
-        # Now calculate static head without diffuser losses
-        H_static_wo_diff_loss = H_total_wo_diff_loss + (- dummy_1c / 3) * Q**2
+        # Define a function that calculates ideal heads based on volumetric flow.
+        def calculate_ideal_head(Q):
+            # First calculate total head without diffuser losses. Lock's method was modified for the case in which
+            # meridional velocity is not constant, hence the term with K coefficient is also multiplied by V_r ratio.
+            # For now set it equal to the base head
+            H_total_wo_diff_loss = dummy_1a
+            # If there is no prerotation, tangential velocity at inlet is v_1u.
+            v_1u = 0.0 # m/s
+            # If there is prerotation present, add prerotation loss
+            if K_factor != 0:
+                # Now determine Q_ops for which peak power value occurs. Lock derived the expression for imperial units and some
+                # simplifications, but here derived solution for SI units is used.
+                Q_ops_squared = dummy_1a / (dummy_1b + dummy_1c)
+                # Raise an error if it is below zero
+                if Q_ops_squared < 0:
+                    raise ValueError("Lock's peak-flow calculation (Q_ops) has a negative square-root argument. "
+                                     "Check the diffuser loss and the inlet and diffuser outlet diameters or set"
+                                     " K_factor to zero.")
+                # Now calculate Q_ops and take into account prerotation losses
+                Q_ops = np.sqrt(Q_ops_squared) # m^3 / s
+                prerotation_factor = 1 - (Q / Q_ops)
+                # Calculate tangential velocity at inlet
+                v_1u = K_factor * prerotation_factor * u_1 # m/s
+                # Calculate total head without diffuser losses
+                H_total_wo_diff_loss -= (C_h * K_factor * self.V_r_ratio * (u_2**2 / self.g)
+                                        * (self.D_1 / self.D_2) * prerotation_factor)
+            # Total head without diffuser losses is equal to total ideal head in Lock's method
+            H_total_ideal = H_total_wo_diff_loss
+            # Also calculate static head
+            H_static_ideal = H_total_ideal + (- dummy_1c / 3) * Q ** 2
+            # Now calculate static head without diffuser losses
+            H_static_wo_diff_loss = H_total_wo_diff_loss + (- dummy_1c / 3) * Q**2
+            # Return the ideal heads and inlet tangential velocity
+            return H_total_wo_diff_loss, v_1u, H_total_ideal, H_static_ideal, H_static_wo_diff_loss
+
+        # Call the function to calculate the ideal heads and inlet tangential velocity at the input flow Q.
+        (H_total_wo_diff_loss, v_1u, H_total_ideal, H_static_ideal,
+         H_static_wo_diff_loss) = calculate_ideal_head(Q)
         # Calculate diffuser losses
         H_loss_diff = (dummy_1b / 3) * Q**2
         # Then calculate real total head
@@ -1004,15 +1032,80 @@ class BarskePump:
         # Calculate static head at impeller exit
         H_s = H_total_ideal - (v_2u**2 + (Q / self.A_2)**2) / (2 * self.g)
 
-        # Also determine whether Q is above the maximum volumetric flow. First determine head at vapor pressure wrt.
-        # inlet pressure.
-        H_vp = functions.get_H_from_dp(fluid=fluid, pressure_rise=fluid.get_vapor_pressure(T_inlet) - p_inlet,
-                                       p_0=p_inlet, T_0=T_inlet)
-        # Now determine the head in the throat wrt. inlet pressure
-        H_3 = H_static_real + H_loss_diff - 8 * Q**2 * (self.D_3**(-4) - self.D_4**(-4)) / (self.g * np.pi**2)
-        # If that head is equal or smaller than H_3, the H-Q curve breaks down according to Lock. It must be remarked
-        # that Q_ops may be greater than the limiting Q value.
-        if H_3 <= H_vp:
+        # Now calculations will be performed to get Q_breakdown, which is the volumetric flow at which head
+        # curve breakdown occurs. Lock assumes head breakdown happens when pressure in the throat reaches vapor pressure.
+        # The volumetric flow at which it happens is Q_breakdown.
+        # First calculate the vapor pressure at the inlet temperature.
+        p_vapor = fluid.get_vapor_pressure(T_inlet) # Pa
+        # Calculate the head at the vapor pressure with respect to the static inlet pressure at present volumetric
+        # flow value Q.
+        H_vp = functions.get_H_from_dp(fluid=fluid, pressure_rise=p_vapor - p_inlet,
+                                       p_0=p_inlet, T_0=T_inlet) # m
+        # Calculate the current head at the throat. This value will be useful for determining brackets for numerical
+        # solve for Q_breakdown.
+        H_3 = H_static_real + H_loss_diff - 8 * Q**2 * (self.D_3**(-4) - self.D_4**(-4)) / (self.g * np.pi**2) # m
+
+        # Q_breakdown will be found numerically form from H_3(Q_breakdown) - H_vp(Q_breakdown) = 0.
+        # The function below defines that residual as a function of the trial breakdown flow.
+        def calculate_breakdown_residual(Q):
+            # Calculate the inlet velocity at the trial breakdown flow.
+            v_inlet_breakdown = 4 * Q / (np.pi * self.D_inlet**2) # m/s
+            # Recalculate static inlet pressure at the trial flow using the same upstream density.
+            p_inlet_breakdown = p_upstream - 0.5 * rho * v_inlet_breakdown**2 # Pa
+            # If the trial inlet pressure is below vapor pressure, use a simple formula for H_vp that avoids a failure
+            # of CoolProp in get_H_from_dp.
+            if p_inlet_breakdown < p_vapor:
+                H_vp_breakdown = (p_vapor - p_inlet_breakdown) / (rho * self.g) # m
+            # Otherwise, use get_H_from_dp as usual.
+            else:
+                H_vp_breakdown = functions.get_H_from_dp(fluid=fluid, pressure_rise=p_vapor - p_inlet_breakdown,
+                                                          p_0=p_inlet_breakdown, T_0=T_inlet) # m
+            # Reuse the unchanged ideal-head calculations to get trial static head before diffuser losses.
+            _, _, _, _, H_static_wo_diff_loss_breakdown = calculate_ideal_head(Q)
+            # Recover trial head at the throat by subtracting the throat-to-outlet velocity-head difference.
+            H_3_breakdown = H_static_wo_diff_loss_breakdown - 8 * Q**2 \
+                           * (self.D_3**(-4) - self.D_4**(-4)) / (self.g * np.pi**2) # m
+            # Return the difference between H_3 and H_vp for trial volumetric flow as a scalar residual.
+            return H_3_breakdown - H_vp_breakdown
+
+        # Estimate the volumetric flow at which static inlet pressure reaches vapor pressure. This will serve as initial
+        # estimate of the upper bracket. If H_3 is already below or equal to H_vp at the current Q, use it as the upper
+        # bound instead.
+        Q_upper = np.pi * self.D_inlet**2 / 4 * np.sqrt(2 * (p_upstream - p_vapor) / rho) if H_3 > H_vp else Q # m^3/s
+        # Lower bound is the present flow Q when its throat pressure is above vapor pressure. Otherwise, start from zero.
+        Q_lower = Q if H_3 > H_vp else 0.0 # m^3/s
+        # Q_lower must bracket the root from below. However, it may happen for some unconventional geometry or input
+        # that residual at values very close to 0 is negative. Thus, increase the lower bound in steps of 0.01 L/s
+        # until that residual is positive.
+        for i in range(64):
+            # Accept the lower bound once the residual is positive.
+            if calculate_breakdown_residual(Q_lower) > 0:
+                break
+            # Increase the lower trial flow by 0.01 L/s.
+            Q_lower += 1e-5 # m^3/s
+        else:
+            # Report a failed lower bracket instead of passing equal-sign residuals to the solver.
+            raise RuntimeError("Could not bracket Q_breakdown in Lock's method from below after 64 increments.")
+        # Upper bound must be higher than lower bound. Furthermore, it is initialized with a factor of two for some
+        # margin.
+        Q_upper = max(Q_upper, Q_lower) * 2
+        # We would like to ensure that Q_upper for sure brackets the root from above, thus it will be expanded until
+        # the residual falls below zero.
+        for i in range(64):
+            # Break the loop if the residual is negative and the root is bracketed.
+            if calculate_breakdown_residual(Q_upper) <= 0:
+                break
+            # Double the upper trial flow when the root is not bracketed yet.
+            Q_upper *= 2 # m^3/s
+        else:
+            # Report a failed bracket rather than silently treating breakdown as unbounded.
+            raise RuntimeError("Could not bracket Q_breakdown in Lock's method after 64 expansions.")
+        # Solve for the volumetric flow at which throat head equals vapor-pressure head.
+        Q_breakdown = opt.toms748(f=calculate_breakdown_residual, a=Q_lower, b=Q_upper) # m^3/s
+        # Multiply the obtained breakdown volumetric flow by the calibration multiplier.
+        Q_max = C_breakdown * Q_breakdown # m^3/s
+        # If the current columetric flow is above Q_max, head curve breakdowns.
+        if Q >= Q_max:
             # H_loss becomes the total ideal head
             H_loss = H_total_ideal
             # Total real head becomes zero
@@ -1071,7 +1164,7 @@ class BarskePump:
         head_coefficient_total = 2 * self.g * H_total_real / u_2**2
         return H_static_real, H_total_real, head_coefficient_static, head_coefficient_total, v_1u
     
-    def __analysis_Barske(self, u_1, u_2, v_inlet, v_3, v_4, no_prerotation):
+    def __analysis_Barske(self, u_1, u_2, v_inlet, v_3, v_4, no_prerotation, C_breakdown=1):
         """A method to analyse the pump using traditional Barske approach with head coefficient. Unlike
          method analysis_Lobanoff, can be used off design point. The total-head coefficient is held constant before
          breakdown.
@@ -1082,6 +1175,8 @@ class BarskePump:
         :param float or int v_3: Velocity in the diffuser throat, m / s
         :param float or int v_4: Velocity in the diffuser outlet, m / s
         :param bool no_prerotation: Use zero inlet prerotation if True and full inlet prerotation if False.
+        :param float or int C_breakdown: Calibration multiplier for the volumetric flow that causes head breakdown.
+            The maximum flow is C_breakdown * Q_breakdown. By default, 1. Must be finite and greater than zero.
 
         :return: Tuple containing the results of the Barske pump analysis using method with head coefficient:
             - H_static_real (float): Real static head.
@@ -1121,11 +1216,13 @@ class BarskePump:
         # Calculate head loss
         H_loss = H_total_ideal - H_total_real
 
-        # Calculate maximum velocity. Barske assumes maximum flow is reached when all pump head is equal to the dynamic
-        # head in the throat
-        v_max = np.sqrt(2 * self.g * (H_total_real + v_inlet**2 / (2 * self.g)))
-        # If velocity in the throat is above the maximum value, the H-Q curve breaks down
-        if v_3 > v_max:
+        # Calculate the breakdown volumetric flow from Barske's maximum throat velocity. Beyond it, the head breaks down.
+        v_breakdown = np.sqrt(2 * self.g * H_total_real + v_inlet**2) # m/s
+        Q_breakdown = v_breakdown * self.A_3 # m^3/s
+        # Scale the breakdown flow and compare it with the actual flow.
+        Q_max = C_breakdown * Q_breakdown # m^3/s
+        Q = v_3 * self.A_3 # m^3/s
+        if Q > Q_max:
             # H_loss becomes the total ideal head
             H_loss = H_total_ideal
             # Total real head becomes zero
@@ -1152,7 +1249,7 @@ class BarskePump:
         return (0.008 * (D_2 / self.inch_to_m) + 0.072) * self.inch_to_m
 
     def analyse(self, fluid, mdot, RPM, p_upstream, T_upstream, analysis_method=None, K_factor=None, eta_losses=None,
-                no_prerotation=None, C_friction=None):
+                no_prerotation=None, C_friction=None, C_head=None, C_breakdown=None):
         """A method to analyze pump's performance for given operating conditions.
 
         :param Fluid fluid: Object representing pumped fluid.
@@ -1174,6 +1271,10 @@ class BarskePump:
             design when generating geometry with 'size_dimensions'.
         :param float or int C_friction: Multiplier for the calculated impeller friction power, -. Must be finite
             and greater than zero. By default, use the value stored in analysis_results_design.
+        :param float or int C_head: Calibration multiplier for Lock's h_0 coefficient. By default, 1.
+            Must be finite and greater than zero.
+        :param float or int C_breakdown: Calibration multiplier for the volumetric flow that causes head curve breakdown.
+            By default, 1. Must be finite and greater than zero.
 
         :return: A dictionary with the analysis results.
         :rtype: dict
@@ -1190,11 +1291,14 @@ class BarskePump:
         if K_factor is None: K_factor = self.K_factor_design
         # If no_prerotation is None, use the same boolean as for the design
         if no_prerotation is None: no_prerotation = self.no_prerotation_design
-        # Use the design-point friction coefficient when none is supplied
+        # Use the stored design calibration coefficients when none are supplied.
         if C_friction is None: C_friction = self.analysis_results_design["C_friction"]
+        if C_head is None: C_head = self.analysis_results_design["C_head"]
+        if C_breakdown is None: C_breakdown = self.analysis_results_design["C_breakdown"]
 
         # Validate the operating inputs and allow zero flow for shutoff analysis.
-        self.__check_positive_inputs(RPM=RPM, C_friction=C_friction, p_upstream=p_upstream, T_upstream=T_upstream)
+        self.__check_positive_inputs(RPM=RPM, C_friction=C_friction, C_head=C_head, C_breakdown=C_breakdown,
+                                     p_upstream=p_upstream, T_upstream=T_upstream)
         if not isinstance(mdot, Real) or not np.isfinite(mdot) or mdot < 0:
             raise ValueError("mdot must be finite and nonnegative.")
         # Validate the loss and prerotation coefficients when the selected method uses them.
@@ -1238,7 +1342,8 @@ class BarskePump:
         if analysis_method == "Lock":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
              head_coefficient_total, H_s, v_1u, v_2u) =\
-                self.__analysis_Lock(u_2, u_1, Q, fluid, p_inlet, T_upstream, eta_losses, K_factor)
+                self.__analysis_Lock(u_2, u_1, Q, fluid, p_upstream, T_upstream, eta_losses, K_factor,
+                                     C_head, C_breakdown)
             # Calculate the exit flow speed relative to the blade using Lock's tangential velocity estimate.
             # It is just an engineering approximation, since in partial emission impellers, the flow is not leaving
             # through whole circumference
@@ -1246,7 +1351,7 @@ class BarskePump:
         elif analysis_method == "Barske":
             (H_static_real, H_total_real, H_loss, H_total_ideal, H_static_ideal, head_coefficient_static,
              head_coefficient_total, H_s, v_1u) =\
-                self.__analysis_Barske(u_1, u_2, v_inlet, v_3, v_4, no_prerotation)
+                self.__analysis_Barske(u_1, u_2, v_inlet, v_3, v_4, no_prerotation, C_breakdown)
             # In Barske approach, the tangential velocity of the flow at the impeller exit equals blade velocity, hence
             # relative velocity is just meridional velociyt. Again, it is just an approximation.
             w_2 = Q / self.A_2 # m/s
@@ -1367,7 +1472,8 @@ class BarskePump:
                             "flow_coefficient_outlet": flow_coefficient_outlet,
                             "static_head_coefficient": head_coefficient_static, "P_h_useful": P_h_useful,
                             "P_h_losses": P_h_losses, "P_h_total": P_h_total, "P_total": P_total,
-                            "C_friction": C_friction, "P_f_impeller": P_f_impeller, "P_f_total": P_f_total,
+                            "C_friction": C_friction, "C_head": C_head, "C_breakdown": C_breakdown,
+                            "P_f_impeller": P_f_impeller, "P_f_total": P_f_total,
                             "eta_total": eta_total, "eta_static": eta_static, "eta_losses": eta_losses,
                             "T_upstream": T_upstream, "p_upstream": p_upstream, "rho": rho, "p_inlet": p_inlet,
                             "p_0": p_0, "p_shaft": p_shaft, "p_hub": p_hub, "p_2": p_2, "p_4": p_4,
