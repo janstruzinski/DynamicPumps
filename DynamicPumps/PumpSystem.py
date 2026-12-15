@@ -1,6 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.contour import ContourSet
+from matplotlib.lines import Line2D
 
 class PumpSystem:
     def __init__(self, stages):
@@ -178,32 +178,33 @@ class PumpSystem:
         # Otherwise return as is
         return RPM_grid, mdot_grid, dp_total, dp_static, H_total, H_static, eta_total, eta_static, P_total, Q
 
-    def plot_pump_map(self, QH_map=False, x_min=None, y_min=None, y_max=None, no_contours=12,
-                      max_efficiency_point=True, additional_isolines=False, shaft_power=False):
-        """A method to plot pump performance map (either mdot-dP or Q-H) with total efficiency contours.
+    def plot_pump_map(self, QH_map=False, x_min=None, y_min=None, y_max=None, efficiency="tt"):
+        """"A method to plot pump performance map (either mdot-dP or Q-H) with efficiency and power curves.
 
         :param bool QH_map: If True, plots volumetric flow rate Q (L/s) versus static head H (m).
             If False, plots mass flow rate mdot (kg/s) versus static pressure rise dp (bar).
         :param int or float x_min: Optional lower limit for x-axis.
         :param int or float y_min: Optional lower limit for y-axis.
         :param int or float y_max: Optional higher limit for y-axis.
-        :param int no_contours: Number of total efficiency contours. By default, 12.
-        :param bool max_efficiency_point: Boolean whether maximum efficiency point and its value should be shown for
-            each RPM curve. By default, True.
-        :param bool additional_isolines: Boolean whether additional efficiency isolines should be plotted from the
-            maximum efficiency points towards higher RPM curves. By default, False.
-        :param bool shaft_power: If True, plots the summed stage shaft power in kW on the right axis.
-            By default, False.
-        :raises ValueError: If the sweep has fewer than two RPM or two mass-flow values, or no sweep was run.
+        :param str efficiency: Efficiency convention, 'tt' (total-to-total, default) or 'ts' (total-to-static).
+        :raises ValueError: If no sweep was run, the sweep has fewer than one RPM or two mass-flow values,
+            or the efficiency convention is invalid.
         """
 
-        # Check that the sweep has enough points to draw efficiency contours
-        if self.sweep_results is None or min(self.sweep_results[0].shape) < 2:
-            raise ValueError("A pump map requires a sweep with at least two RPM values and two mass-flow values.")
+        # Select the efficiency convention independently of the flow and pressure axes.
+        if efficiency not in ("tt", "ts"):
+            raise ValueError("efficiency must be 'tt' or 'ts'.")
+        efficiency_label = "Total-to-total" if efficiency == "tt" else "Total-to-static"
+
+        # Check that the sweep has enough points to draw flow curves.
+        if (self.sweep_results is None or self.sweep_results[0].shape[0] < 1
+                or self.sweep_results[0].shape[1] < 2):
+            raise ValueError("A pump map requires a sweep with at least one RPM value and two mass-flow values.")
 
         # Extract sweep data
         RPM_grid, mdot_grid, dp_total, dp_static, H_total, H_static, eta_total, eta_static, P_total, Q = \
             self.extract_sweep_results(flattened=False)
+        eta = eta_total if efficiency == "tt" else eta_static
 
         # Select axes
         if QH_map:
@@ -211,114 +212,65 @@ class PumpSystem:
             y = H_static
             x_label = "Volumetric flow rate [L/s]"
             y_label = "Static head [m]"
+            curve_label = "Static head"
         else:
             x = mdot_grid
             y = dp_static / 1e5  # bar
             x_label = "Mass flow rate [kg/s]"
             y_label = "Static pressure rise [bar]"
+            curve_label = "Static pressure rise"
 
-        # Create figure
-        fig, ax = plt.subplots(layout="constrained")
-        power_ax = ax.twinx() if shaft_power else None
+        # Create the power axis and place the efficiency axis outside it.
+        _, ax = plt.subplots(figsize=(10, 6), layout="constrained")
+        power_ax = ax.twinx()
+        efficiency_ax = ax.twinx()
+        efficiency_ax.spines["right"].set_position(("outward", 65))
 
-        # Plot RPM curves
+        # Plot each RPM in one color with solid pressure, dashed power and dotted efficiency curves.
         n_RPM = RPM_grid.shape[0]
-        RPM_lines = []
-        max_efficiency_indices = []
-        max_efficiency_points = []
         for i in range(n_RPM):
-            # Use decimal notation and keep fractional RPM values in the legend.
-            RPM_value = np.format_float_positional(RPM_grid[i, 0], trim="-")
-            x_i = x[i, :]
-            y_i = y[i, :]
-            # Stop both curves at the first nonpositive total head operating point, including that point.
+            # Stop all three curves at the first nonpositive total head operating point, including that point.
             invalid_idx = np.flatnonzero(H_total[i, :] <= 0)
-            end = invalid_idx[0] + 1 if invalid_idx.size else y_i.size
-            x_i = x_i[:end]
-            RPM_line, = ax.plot(x_i, y_i[:end], linestyle="-", label=f"{RPM_value} RPM")
-            RPM_lines.append(RPM_line)  # Use the solid curve as the legend handle.
-            if power_ax is not None:
-                # Convert summed stage power from W to kW and reuse the solid curve's color.
-                power_ax.plot(x_i, P_total[i, :end] * 1e-3, color=RPM_line.get_color(), linestyle="--")
-            # Get maximum efficiency point within the operating region
-            max_efficiency_idx = None
-            if max_efficiency_point or additional_isolines:
-                eta_i = np.where((y[i, :] > 0) & np.isfinite(eta_total[i, :]), eta_total[i, :], np.nan)
-                if not np.all(np.isnan(eta_i)):
-                    max_efficiency_idx = np.nanargmax(eta_i)
-            max_efficiency_indices.append(max_efficiency_idx)
-            if max_efficiency_point and max_efficiency_idx is not None:
-                max_efficiency_points.append([x[i, max_efficiency_idx], y[i, max_efficiency_idx],
-                                              eta_i[max_efficiency_idx], RPM_line.get_color()])
-
-        # Draw and label efficiency contours in the operating region
-        eta_masked = np.where(y > 0, eta_total, np.nan)
-        levels = np.linspace(0, np.nanmax(eta_masked), no_contours)
-        contour = ax.contour(x, y, eta_masked, colors='0.5', linewidths=0.6, levels=levels)
-        ax.clabel(contour, inline=True, fontsize=8, fmt="η = %.3f")
-
-        # Plot additional isolines starting from maximum efficiency points towards higher RPM curves
-        if additional_isolines:
-            RPM_order = np.argsort(RPM_grid[:, 0])
-            for i in range(n_RPM - 1):
-                start_RPM_idx = RPM_order[i]
-                start_efficiency_idx = max_efficiency_indices[start_RPM_idx]
-                if start_efficiency_idx is None:
-                    continue
-                efficiency = eta_total[start_RPM_idx, start_efficiency_idx]
-                isoline_x = [x[start_RPM_idx, start_efficiency_idx]]
-                isoline_y = [y[start_RPM_idx, start_efficiency_idx]]
-                # Find the same efficiency on each higher RPM curve
-                for next_RPM_idx in RPM_order[i + 1:]:
-                    next_max_efficiency_idx = max_efficiency_indices[next_RPM_idx]
-                    if next_max_efficiency_idx is None:
-                        continue
-                    # Search from the maximum efficiency point towards lower flow rates
-                    for j in range(next_max_efficiency_idx, 0, -1):
-                        eta_1 = eta_total[next_RPM_idx, j]
-                        eta_2 = eta_total[next_RPM_idx, j - 1]
-                        if not np.isfinite(eta_1) or not np.isfinite(eta_2):
-                            continue
-                        if min(eta_1, eta_2) <= efficiency <= max(eta_1, eta_2):
-                            if eta_1 == eta_2:
-                                fraction = 0
-                            else:
-                                fraction = (efficiency - eta_1) / (eta_2 - eta_1)
-                            isoline_x.append(x[next_RPM_idx, j] +
-                                             fraction * (x[next_RPM_idx, j - 1] - x[next_RPM_idx, j]))
-                            isoline_y.append(y[next_RPM_idx, j] +
-                                             fraction * (y[next_RPM_idx, j - 1] - y[next_RPM_idx, j]))
-                            break
-                # Connect interpolated points and label the isoline
-                if len(isoline_x) > 1:
-                    isoline = ContourSet(ax, [efficiency], [[np.column_stack((isoline_x, isoline_y))]],
-                                         colors='0.5', linewidths=0.6)
-                    ax.clabel(isoline, inline=True, fontsize=8, fmt="η = %.3f")
-
-        # Plot and label maximum efficiency point for each RPM curve
-        for point in max_efficiency_points:
-            ax.plot(point[0], point[1], marker='o', color=point[3])
-            ax.annotate("η = %.3f" % point[2], (point[0], point[1]), xytext=(0, 5), textcoords="offset points",
-                        ha='center', va='bottom', color='0.5', bbox=dict(facecolor='none', edgecolor='none'))
+            end = invalid_idx[0] + 1 if invalid_idx.size else x.shape[1]
+            x_i, y_i = x[i, :end], y[i, :end]
+            line, = ax.plot(x_i, y_i, "-")
+            power_ax.plot(x_i, P_total[i, :end] * 1e-3, "--", color=line.get_color())
+            efficiency_ax.plot(x_i, eta[i, :end] * 100, ":", color=line.get_color(),
+                               linewidth=line.get_linewidth())
+            # Label each speed directly on its pressure-rise or head curve
+            # Find points with finite flow and pressure-rise or head values.
+            valid = np.flatnonzero(np.isfinite(x_i) & np.isfinite(y_i))
+            if valid.size:
+                # Stagger label positions along the curves by RPM row.
+                index = valid[int((i + 0.5) / n_RPM * (valid.size - 1))]
+                # Right-align labels for the upper half of the RPM rows.
+                align_right = i >= n_RPM / 2
+                # Place a whole-number RPM label above the curve in its matching color.
+                ax.annotate(f"{RPM_grid[i, index]:.0f} RPM", (x_i[index], y_i[index]),
+                            xytext=(-3 if align_right else 3, 5), ha="right" if align_right else "left",
+                            textcoords="offset points", color=line.get_color(), fontsize=8)
 
         # Axis labels
         ax.set_xlabel(x_label)
         ax.set_ylabel(y_label)
-        if power_ax is not None:
-            power_ax.set_ylabel("Shaft power [kW]")
+        power_ax.set_ylabel("Shaft power [kW]")
+        efficiency_ax.set_ylabel(f"{efficiency_label} isentropic efficiency [%]")
         ax.set_title("Pump Map")
         # Grid
-        ax.grid(True, which='major')
-        ax.grid(True, which='minor', linestyle='--', alpha=0.5)
         ax.minorticks_on()
+        ax.grid(True, which="major", alpha=0.6)
+        ax.grid(True, which="minor", linestyle="--", alpha=0.25)
         # Axis limits
         if x_min is not None:
             ax.set_xlim(left=x_min)
         if y_min is not None:
             ax.set_ylim(bottom=y_min)
-        elif y_min is None:
+        else:
             ax.set_ylim(bottom=0)
         if y_max is not None:
             ax.set_ylim(top=y_max)
-        fig.legend(handles=RPM_lines, loc="outside lower center", ncols=min(n_RPM, 4))
+        # Explain line styles in the legend and identify RPM by the labels beside the curves.
+        ax.legend(handles=[Line2D([], [], color="0.35", label=curve_label),
+                           Line2D([], [], color="0.35", linestyle="--", label="Shaft power"),
+                           Line2D([], [], color="0.35", linestyle=":", label="Efficiency")], fontsize=8)
         plt.show()

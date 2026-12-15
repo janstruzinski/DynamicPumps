@@ -24,4 +24,4 @@ mdot_range = np.linspace(0, 3, 1000)
 RPM_range = [10e3, 15e3, 20e3, 25e3, 30e3]
 pump_system.sweep_over_RPM_and_mdot(fluid=HTP, p_upstream=3e5, T_upstream=288.15, mdot_range=mdot_range,
                                     RPM_range=RPM_range)
-pump_system.plot_pump_map(y_max=100, no_contours=10)
+pump_system.plot_pump_map(y_max=100, efficiency="tt")

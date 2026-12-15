@@ -273,14 +273,11 @@ A performance map is generated in this order:
    and per-stage results in `sweep_results`.
 3. Call `extract_sweep_results(flattened=False)` to obtain grids of pressure rise, head, efficiencies, power and
    inlet volumetric flow. Use `flattened=True` when one-dimensional arrays are more convenient.
-4. Call `plot_pump_map(...)` to plot one curve per RPM and total-efficiency contours. With `QH_map=False`, axes are
-   mass flow and static pressure rise; with `QH_map=True`, axes are volumetric flow and static head. Axis limits and
-   the contour-count input are accepted by the plotting interface. By default, the maximum-efficiency point and its
-   efficiency value are shown on each RPM curve; set `max_efficiency_point=False` to hide them. Set
-   `additional_isolines=True` to connect equal-efficiency points interpolated on the lower-flow side of successively
-   higher RPM curves, starting from the maximum efficiency of each curve except the highest-RPM curve. Set
-   `shaft_power=True` to show the pump shaft power in kW on the right axis, with dashed curves matching the
-   colors in the RPM legend below the map.
+4. Call `plot_pump_map(...)` to plot pressure rise or head, shaft power and efficiency curves for each RPM. With
+   `QH_map=False`, the main axes are mass flow and static pressure rise; with `QH_map=True`, they are volumetric flow
+   and static head. Use `efficiency="tt"` (default) for total-to-total isentropic efficiency or `efficiency="ts"` for
+   total-to-static isentropic efficiency. All curves stop at the first nonpositive total-head point, including that point.
+   Optional axis limits `x_min`, `y_min` and `y_max` are supported.
 
 The current `DynamicPumps/example.py` follows this exact sequence for a single Barske pump. The same sequence applies
 to a multistage list because the map is generated from aggregate system results.
